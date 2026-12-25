@@ -199,7 +199,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     source.buffer = buffer
     to.forEach((n) => source.connect(n))
     const late = Math.max(0, context.currentTime + 0.005 - at)
-    source.start(at + late, offset + late, length === undefined ? undefined : Math.max(0, length - late))
+    source.start(at + late, Math.max(0, offset + late), length === undefined ? undefined : Math.max(0, length - late))
     r.sources.add(source)
     source.onended = () => {
       r.sources.delete(source)
