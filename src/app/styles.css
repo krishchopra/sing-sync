@@ -184,7 +184,7 @@ label { color: var(--soft); }
 .volumes summary { cursor: pointer; color: var(--soft); padding: 0.6rem; }
 .volumes > div { position: absolute; bottom: 100%; left: 0; display: grid; gap: 0.6rem; width: 16rem; padding: 1rem; border-radius: 0.9rem; background: var(--raised); border: 1px solid var(--line); z-index: 2; }
 .volumes input { width: 100%; display: block; }
-.finale-actions { flex: 1; display: grid; gap: 1.2rem; align-content: center; justify-items: start; }
+.finale-actions { flex: 1; display: grid; gap: 1.2rem; align-content: start; padding-top: 1.6rem; justify-items: start; }
 
 /* ---------- dialogs */
 dialog { width: min(38rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); padding: 1.4rem; border: 1px solid var(--line); border-radius: 1.2rem; background: var(--bg); color: var(--ink); }
