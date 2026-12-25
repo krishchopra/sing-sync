@@ -28,17 +28,50 @@ export interface DuetEngine {
   setLevels(levels: Partial<Levels>): void
   /** Both voices and the track, lined up. Available once `duetReady`. */
   renderDuet(): Promise<AudioBuffer>
+  /** Plays the duet to both people at the same moment. `stop` ends it early. */
+  playDuet(): Promise<void>
+  /**
+   * How long after a note is played this singer's own note comes back in: headphone delay plus
+   * microphone delay. The engine starts from what the browser reports, which misses some devices
+   * (Bluetooth especially). Pass a remembered or hand-set value, or null to trust the browser.
+   */
+  setVoiceLatency(ms: number | null): void
+  /**
+   * Plays a few chirps and times their return. The person holds a headphone against the microphone.
+   * Applies and resolves with the result in ms, or null if it was not heard. Only while idle.
+   */
+  measureVoiceLatency(): Promise<number | null>
+  /** Timing internals for explaining a failure. Not for the UI. */
+  diagnostics(): EngineDiagnostics
   dispose(): void
 }
 
+export interface EngineDiagnostics {
+  voiceLatencyMs: number
+  /** How much later than the leader this device last heard the mix. */
+  heardDelayMs: number | null
+  /** Whether the partner's mix has been matched against the track, rather than guessed from the clock. */
+  locked: boolean
+  /** Confidence of the latest match: about 5 is noise, above 8 is believed. */
+  confidence: number | null
+  handovers: { index: number; role: 'outgoing' | 'incoming'; predictedLoopMs?: number; actualLoopMs?: number }[]
+  takes: { index: number; singer: Singer; sectionId: string; fromMs: number; toMs: number; ready: boolean }[]
+  replaysPlayed: string[]
+}
+
 export interface EngineSnapshot {
-  /** handover: the lead is passing between singers and nothing is due to be sung. */
-  phase: 'idle' | 'starting' | 'singing' | 'handover' | 'finished'
+  /**
+   * handover: the lead is passing between singers and nothing is due to be sung.
+   * duet: the finished recording is playing to both people.
+   */
+  phase: 'idle' | 'starting' | 'singing' | 'handover' | 'finished' | 'duet'
   leader: Singer | null
   /** Measured network round trip, once known. */
   roundTripMs: number | null
   /** The full take from both sides has arrived. */
   duetReady: boolean
+  /** Headphone plus microphone delay in use, see setVoiceLatency. */
+  voiceLatencyMs: number
   error: string | null
 }
 
