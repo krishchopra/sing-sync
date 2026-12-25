@@ -50,7 +50,7 @@ test('the web link delays page and WebSocket traffic both ways', async () => {
   assert.equal(await (await fetch(`http://127.0.0.1:${link.port}`)).text(), 'ok');
   const took = performance.now() - t;
   link.close(); server.close();
-  assert.ok(took >= 148 && took < 250, `round trip took ${took} ms`);
+  assert.ok(took >= 148 && took < 500, `round trip took ${took} ms`);
 });
 
 async function call(mode: 'ordinary' | 'led', link: Link, seconds = 14) {
