@@ -35,10 +35,13 @@ function fft(re: Float64Array, im: Float64Array, inverse = false): void {
   }
 }
 
+/** Unrelated sounds score 4 to 9, and the right spot in a call's mix usually scores over 20. */
+export const CONFIDENT = 10
+
 export interface Match {
   /** Index in `haystack` where `needle` begins, to a fraction of a sample. */
   position: number
-  /** Peak height over the typical correlation. Unrelated sounds score around 5. */
+  /** Peak height over the typical correlation. See CONFIDENT. */
   confidence: number
 }
 
@@ -87,7 +90,7 @@ export function findSound(needle: Float32Array, haystack: Float32Array, expected
   let bestScore = 0
   for (let i = 0; i < lags; i++) {
     sum += cr[i] * cr[i]
-    const near = expected === undefined ? 1 : 1 - (0.4 * Math.abs(i - expected)) / lags
+    const near = expected === undefined ? 1 : 1 - Math.abs(i - expected) / lags
     if (cr[i] * near > bestScore) {
       bestScore = cr[i] * near
       best = i

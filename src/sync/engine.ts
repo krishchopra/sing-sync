@@ -7,7 +7,7 @@ import type {
   Levels,
 } from '../shared/engine.ts'
 import type { Song } from '../shared/song.ts'
-import { decimate, decimation, findSound, slice } from './align.ts'
+import { CONFIDENT, decimate, decimation, findSound, slice } from './align.ts'
 import { createCapture } from './captureWorklet.ts'
 import { mixDuet } from './duet.ts'
 import { steadyPlayback } from './media.ts'
@@ -36,7 +36,6 @@ const SWITCH_FADE = 0.06
 const JOIN_FADE = 0.12
 const MATCH_EVERY = 0.4
 const MATCH_WINDOW = 1.5
-const CONFIDENT = 8
 const TRACK_IN_MIX = 0.7
 /** Browser buffering between a sent mix and a heard one, used until it has been measured. */
 const TYPICAL_BUFFERING = 0.15
@@ -52,6 +51,8 @@ interface LocalLead {
 /** Everything that belongs to one performance of the song. */
 interface Run {
   id: number
+  /** Fixed for the whole song: the browser's own figure wanders, and following it would move the beat. */
+  voiceLatency: number
   clock: SongClock
   recording: Recording
   /** Index into plan.leads that this device has acted on. */
@@ -64,6 +65,7 @@ interface Run {
   partnerLead: { index: number; song: number; at: number } | null
   heardSince: number
   lastMatch: number
+  lastBelieved: number
   lastLag: number
   /** Trip from my playing something to the partner hearing it, as they measured it. */
   delayOut: number | null
@@ -125,6 +127,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
   let chosenLatency: number | null = null
   let micLatency = 0.01
   let run: Run | null = null
+  let proposed: { run: number; at: number } | null = null
   let duetSource: AudioBufferSourceNode | null = null
   let duetStartsAt = 0
   let rendered: Promise<AudioBuffer> | null = null
@@ -223,11 +226,11 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
   const expectedDelayIn = (r: Run) =>
     r.delayIn ??
     (r.delayOut !== null
-      ? r.delayOut - voiceLatency() + partnerLatency
+      ? r.delayOut - r.voiceLatency + partnerLatency
       : (partnerClock.roundTrip ?? 0.2) / 2 + TYPICAL_BUFFERING + partnerLatency)
 
   const expectedDelayOut = (r: Run) =>
-    r.delayOut ?? (partnerClock.roundTrip ?? 0.2) / 2 + TYPICAL_BUFFERING + voiceLatency()
+    r.delayOut ?? (partnerClock.roundTrip ?? 0.2) / 2 + TYPICAL_BUFFERING + r.voiceLatency
 
   /** Hands the song to the partner at the end of this device's lead, and fills the wait. */
   const endLead = (r: Run, index: number) => {
@@ -239,10 +242,10 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     const { monitor, sent, source } = r.local!
     fade(monitor.gain, 1, 0, Math.max(context.currentTime, at), 0.02)
     // The partner needs a little more of this mix to blend into their own copy.
-    const sentUntil = at + voiceLatency() + 0.4
+    const sentUntil = at + r.voiceLatency + 0.4
     fade(sent.gain, 1, 0, at + 0.4, 0.05)
     source.stop(sentUntil + 0.2)
-    ramp(micGate.gain, 0, at + voiceLatency() + 0.05, 0.05)
+    ramp(micGate.gain, 0, at + r.voiceLatency + 0.05, 0.05)
     r.local = null
 
     const heardFor = bridge.played + (bridge.played === bridge.wait ? JOIN_FADE : 0)
@@ -288,7 +291,9 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     r.lastMatch = end / rate
     const needle = decimate(remoteRecording.read(start, end - start), factor)
     const slow = rate / factor
-    const reach = Math.round((heard.locked ? 0.4 : 1.2) * slow)
+    // After a long silence or a reconnection the delay may have moved a lot, so look further.
+    const sure = heard.locked && r.lastMatch - r.lastBelieved < 4
+    const reach = Math.round((sure ? 0.4 : 1.2) * slow)
     const expected = heard.songAt(start / rate) * slow
     const from = Math.round(expected) - reach
     const match = findSound(needle, slice(reference, from, needle.length + reach * 2), reach)
@@ -297,6 +302,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     const wasLocked = heard.locked
     const offset = (from + match.position) / slow - start / rate
     if (!heard.measure((start + end) / 2 / rate, offset)) return
+    r.lastBelieved = r.lastMatch
 
     const lead = r.partnerLead
     const startedAt = lead && lead.index === r.heardIndex ? partnerClock.toMine(lead.at) : null
@@ -340,9 +346,9 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
   const cutFinishedTakes = (r: Run, position: number) => {
     plan!.takes.forEach((take, i) => {
       // Waits for the late end of the voice, and for the next timing readings to settle.
-      if (take.singer !== me || r.cut.has(i) || position < take.to + voiceLatency() + 1.5) return
+      if (take.singer !== me || r.cut.has(i) || position < take.to + r.voiceLatency + 1.5) return
       r.cut.add(i)
-      const audio = cutTake(r.recording, rate, r.clock, voiceLatency(), take.from, take.to)
+      const audio = cutTake(r.recording, rate, r.clock, r.voiceLatency, take.from, take.to)
       r.takes.set(i, audio)
       r.sender.add(r.id, i, audio)
     })
@@ -352,7 +358,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     if (r.ended) return
     r.ended = true
     const at = context.currentTime
-    ramp(micGate.gain, 1, at + voiceLatency() + 0.2, 0.05)
+    ramp(micGate.gain, 1, at + r.voiceLatency + 0.2, 0.05)
     ramp(partnerGate.gain, 1, at, 0.05)
     r.heard = null
     update({ phase: 'finished', leader: null })
@@ -411,14 +417,26 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     update({ phase: 'idle', leader: null, duetReady: false })
   }
 
+  /** Stopping the finished duet keeps the recordings, so it can be played or saved again. */
+  const stopHere = () => {
+    if (!duetSource) return halt()
+    const source = duetSource
+    duetSource = null
+    source.stop()
+    update({ phase: 'finished' })
+  }
+
   const begin = (id: number) => {
     halt()
     handoverLog = []
     lastConfidence = null
-    voiceDelay.delayTime.value = Math.min(2, voiceLatency())
+    const latency = voiceLatency()
+    voiceDelay.delayTime.value = latency
+    announce(false)
     steadyPlayback(getPeerConnection())
     const r: Run = {
       id,
+      voiceLatency: latency,
       clock: new SongClock(),
       recording: new Recording(),
       scheduled: 0,
@@ -428,6 +446,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
       partnerLead: null,
       heardSince: 0,
       lastMatch: 0,
+      lastBelieved: 0,
       lastLag: 0,
       delayOut: null,
       delayIn: null,
@@ -495,6 +514,8 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
         return
       case 'start': {
         if (refusal() || !capture) return send({ type: 'refuse', run: m.run, reason: 'Your partner is still loading the song.' })
+        // Both pressed start at once: the lower number wins on both sides.
+        if (proposed && proposed.run === run?.id && proposed.run < m.run && now() - proposed.at < 2) return
         void context.resume()
         return begin(m.run)
       }
@@ -503,7 +524,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
         halt()
         return update({ error: m.reason })
       case 'stop':
-        return halt()
+        return stopHere()
     }
     const r = run
     if (!r || m.run !== r.id) return
@@ -590,12 +611,13 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
       await ready
       const id = Math.floor(Math.random() * 0xffffffff)
       // The partner has to know the run before anything about it arrives.
+      proposed = { run: id, at: now() }
       send({ type: 'start', run: id })
       begin(id)
     },
     stop() {
       send({ type: 'stop' })
-      halt()
+      stopHere()
     },
     positionMs() {
       if (duetSource) return Math.max(0, context.currentTime - duetStartsAt) * 1000
