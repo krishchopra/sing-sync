@@ -144,6 +144,13 @@ label { color: var(--soft); }
 .start p { color: var(--soft); }
 .start p button { margin-left: 0.5rem; }
 
+.headphones { border-top: 1px solid var(--line); padding: 0.9rem 0; }
+.headphones summary { cursor: pointer; font-weight: 600; }
+.headphones > div { display: grid; gap: 0.8rem; justify-items: start; padding-top: 0.7rem; color: var(--soft); }
+.headphones .row p { flex: 1 1 14rem; }
+.headphones .row button { color: var(--ink); }
+.headphones input { display: block; width: min(22rem, 100%); }
+
 /* ---------- singing */
 .stage, .finale { display: flex; flex-direction: column; min-height: 0; }
 .cue { --c: var(--line); border-top: 6px solid; border-image: var(--fill, linear-gradient(var(--c), var(--c))) 1; padding-top: 0.9rem; min-height: 8rem; }
@@ -224,3 +231,4 @@ dialog::backdrop { background: rgb(4 18 21 / 0.75); }
   .find { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (min-width: 60rem) { .waves { mask-image: linear-gradient(90deg, transparent, #000 35%); } }

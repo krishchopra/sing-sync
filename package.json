@@ -10,7 +10,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "make:demo": "node scripts/make-demo-song.mjs",
-    "test:e2e": "node --test tests/e2e/tools.e2e.ts tests/e2e/app.e2e.ts"
+    "test:e2e": "node --test tests/e2e/tools.e2e.ts tests/e2e/app.e2e.ts",
+    "test:app": "npm run build && node --import tsx --test tests/app/flow.app.ts"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.0",

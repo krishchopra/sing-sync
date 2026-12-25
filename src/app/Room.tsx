@@ -1,10 +1,9 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Finale } from './Finale.tsx'
 import { Lobby } from './Lobby.tsx'
 import type { Session, SessionState } from './session.ts'
 import { other, type Singer } from '../shared/song.ts'
 import { Stage } from './Stage.tsx'
-import { useState } from 'react'
 
 export interface RoomProps {
   session: Session
@@ -70,7 +69,7 @@ export function Room({ session, onLeave }: { session: Session; onLeave: () => vo
             {state.notice ?? state.engine.error} {state.notice && <button className="link" onClick={() => session.dismissNotice()}>Dismiss</button>}
           </p>
         )}
-        {live ? <Stage {...props} /> : phase === 'finished' && !backToSong ? <Finale {...props} onBack={() => setBackToSong(true)} /> : <Lobby {...props} />}
+        {live ? <Stage {...props} /> : phase === 'duet' || (phase === 'finished' && !backToSong) ? <Finale {...props} onBack={() => setBackToSong(true)} /> : <Lobby {...props} />}
       </main>
     </div>
   )

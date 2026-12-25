@@ -19,7 +19,10 @@ export function TapTiming({ context, buffer, draft, onBack, onDone }: TapProps) 
   const list = useRef<HTMLOListElement>(null)
   const next = times.length
 
-  useEffect(() => list.current?.children[next]?.scrollIntoView({ block: 'center', behavior: 'smooth' }), [next])
+  useEffect(() => {
+    // Newer browsers return a promise here, which React must not mistake for a cleanup function.
+    void list.current?.children[next]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [next])
 
   function tap() {
     if (!player.playing) return player.play()

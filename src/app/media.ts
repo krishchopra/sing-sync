@@ -1,3 +1,5 @@
+import { MIC_CONSTRAINTS } from '../sync/index.ts'
+
 /**
  * Phone-call processing treats singing and music as noise, so it stays off for singing.
  * That needs headphones. Without them, echo cancellation is the lesser evil.
@@ -6,9 +8,8 @@ export function openMic(headphones: boolean, deviceId?: string) {
   return navigator.mediaDevices.getUserMedia({
     audio: {
       ...(deviceId && { deviceId: { exact: deviceId } }),
+      ...MIC_CONSTRAINTS,
       echoCancellation: !headphones,
-      noiseSuppression: false,
-      autoGainControl: false,
     },
   })
 }

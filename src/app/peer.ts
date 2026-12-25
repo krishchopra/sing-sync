@@ -25,6 +25,7 @@ export class Peer {
   private smallQueue: string[] = []
   private incoming: { size: number; kind: string; chunks: ArrayBuffer[]; got: number } | null = null
   private makingOffer = false
+  private early: RTCIceCandidateInit[] = []
   private ignoreOffer = false
   private signalChain: Promise<void> = Promise.resolve()
   private listeners: Set<(data: unknown) => void>
@@ -47,6 +48,9 @@ export class Peer {
 
     pc.onicecandidate = ({ candidate }) => options.signal({ candidate: candidate?.toJSON() ?? null })
     pc.onnegotiationneeded = async () => {
+      // One side opens the call. If both did, the candidates sent with the losing offer would be lost.
+      // Anything the first exchange leaves out (say, only one of us has a camera) fires this again.
+      if (options.polite && !pc.remoteDescription) return
       try {
         this.makingOffer = true
         await this.setLocal()
@@ -83,8 +87,10 @@ export class Peer {
           const sdp = data.description.sdp ?? ''
           await pc.setRemoteDescription({ type: data.description.type, sdp: this.options.tuneSdp?.(sdp) ?? sdp })
           if (data.description.type === 'offer') await this.setLocal()
+          for (const c of this.early.splice(0)) await pc.addIceCandidate(c)
         } else if (data.candidate) {
-          await pc.addIceCandidate(data.candidate)
+          if (pc.remoteDescription) await pc.addIceCandidate(data.candidate)
+          else this.early.push(data.candidate)
         }
       } catch (error) {
         if (!this.ignoreOffer) console.error('Call setup problem', error)

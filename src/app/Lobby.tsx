@@ -23,6 +23,7 @@ export function Lobby({ session, state, names }: RoomProps) {
     <div className="lobby">
       {!partner && <Invite />}
       {song && <SongSheet song={song} me={state.me} names={names} onChange={(s) => session.setSong(s)} onAdd={() => setAdding(true)} />}
+      <HeadphoneCheck {...{ session, state }} />
       <footer className="start-bar">
         <label className="check">
           <input type="checkbox" checked={state.headphones} onChange={(e) => session.setHeadphones(e.target.checked)} />
@@ -35,6 +36,34 @@ export function Lobby({ session, state, names }: RoomProps) {
       </footer>
       {adding && <AddSong session={session} onClose={() => setAdding(false)} />}
     </div>
+  )
+}
+
+/** Wireless headphones delay sound more than browsers admit, which would put that singer late in the duet. */
+function HeadphoneCheck({ session, state }: Pick<RoomProps, 'session' | 'state'>) {
+  const ms = Math.round(state.engine.voiceLatencyMs)
+  const result = {
+    idle: 'Do this once for each pair of headphones, especially wireless ones.',
+    listening: 'Listening for the chirps…',
+    done: `Done. Your headphones and mic add ${ms} ms, and the app now makes up for it.`,
+    unheard: 'The mic didn’t pick up the chirps. Turn the volume up, hold the headphone closer and try again.',
+  }[state.check]
+  return (
+    <details className="headphones">
+      <summary>Headphone check</summary>
+      <div>
+        <p>Hold one side of your headphones against your microphone, then press the button. It takes about 3 seconds and keeps your voice in time.</p>
+        <div className="row">
+          <button onClick={() => session.checkHeadphones()} disabled={state.check === 'listening' || !state.headphones}>Check my headphones</button>
+          <p role="status">{result}</p>
+        </div>
+        <label>
+          Or set the delay by hand: {ms} ms
+          <input type="range" min={0} max={600} step={5} value={ms} onChange={(e) => session.setVoiceLatency(Number(e.target.value))} />
+        </label>
+        <button className="link" onClick={() => session.setVoiceLatency(null)}>Go back to the browser’s estimate</button>
+      </div>
+    </details>
   )
 }
 
@@ -71,6 +100,7 @@ interface SheetProps {
 
 function SongSheet({ song, me, names, onChange, onAdd }: SheetProps) {
   const leaders = resolveLeaders(song)
+  const tight = song.sections.filter((s, i) => i > 0 && leaders[i] !== leaders[i - 1] && s.startMs - song.sections[i - 1].endMs < 1000).length
   // A verse with one line handed to the other singer is several sections, shown under one heading.
   const groups: { section: Section; leader: Singer }[][] = []
   song.sections.forEach((section, i) => {
@@ -88,6 +118,7 @@ function SongSheet({ song, me, names, onChange, onAdd }: SheetProps) {
         <button data-testid="change-song" onClick={onAdd}>Change song</button>
       </div>
       <p className="sheet-help">Choose who sings each part, or tap a single line to change just that line. Your choices are saved with the song.</p>
+      {tight > 0 && <p className="sheet-help" role="status">The lead changes {tight === 1 ? 'once' : `${tight} times`} without a break in the singing. Whoever hands over will hear a pause of up to a second there. Changing leads at a natural break avoids it.</p>}
       <ol>
         {groups.map((pieces) => <SectionRow key={pieces[0].section.id} {...{ song, me, names, onChange, pieces }} />)}
       </ol>
