@@ -7,7 +7,7 @@ import type {
   Levels,
 } from '../shared/engine.ts'
 import type { Song } from '../shared/song.ts'
-import { decimate, decimation, findSound, slice } from './align.ts'
+import { CONFIDENT, decimate, decimation, findSound, slice } from './align.ts'
 import { createCapture } from './captureWorklet.ts'
 import { mixDuet } from './duet.ts'
 import { steadyPlayback } from './media.ts'
@@ -36,7 +36,6 @@ const SWITCH_FADE = 0.06
 const JOIN_FADE = 0.12
 const MATCH_EVERY = 0.4
 const MATCH_WINDOW = 1.5
-const CONFIDENT = 8
 const TRACK_IN_MIX = 0.7
 /** Browser buffering between a sent mix and a heard one, used until it has been measured. */
 const TYPICAL_BUFFERING = 0.15
@@ -411,6 +410,15 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     update({ phase: 'idle', leader: null, duetReady: false })
   }
 
+  /** Stopping the finished duet keeps the recordings, so it can be played or saved again. */
+  const stopHere = () => {
+    if (!duetSource) return halt()
+    const source = duetSource
+    duetSource = null
+    source.stop()
+    update({ phase: 'finished' })
+  }
+
   const begin = (id: number) => {
     halt()
     handoverLog = []
@@ -503,7 +511,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
         halt()
         return update({ error: m.reason })
       case 'stop':
-        return halt()
+        return stopHere()
     }
     const r = run
     if (!r || m.run !== r.id) return
@@ -595,7 +603,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     },
     stop() {
       send({ type: 'stop' })
-      halt()
+      stopHere()
     },
     positionMs() {
       if (duetSource) return Math.max(0, context.currentTime - duetStartsAt) * 1000
