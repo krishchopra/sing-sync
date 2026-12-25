@@ -1,0 +1,176 @@
+{
+ "id": "my-bonnie",
+ "title": "My Bonnie Lies over the Ocean",
+ "artist": "Traditional",
+ "audioUrl": "/songs/my-bonnie.mp3",
+ "durationMs": 153929,
+ "lines": [
+  {
+   "startMs": 5238,
+   "endMs": 10000,
+   "text": "My Bonnie lies over the ocean"
+  },
+  {
+   "startMs": 10952,
+   "endMs": 16286,
+   "text": "My Bonnie lies over the sea"
+  },
+  {
+   "startMs": 16667,
+   "endMs": 21429,
+   "text": "My Bonnie lies over the ocean"
+  },
+  {
+   "startMs": 22381,
+   "endMs": 27143,
+   "text": "O bring back my Bonnie to me"
+  },
+  {
+   "startMs": 28571,
+   "endMs": 33714,
+   "text": "Bring back, bring back,"
+  },
+  {
+   "startMs": 33810,
+   "endMs": 39857,
+   "text": "O bring back my Bonnie to me, to me"
+  },
+  {
+   "startMs": 40000,
+   "endMs": 45143,
+   "text": "Bring back, bring back,"
+  },
+  {
+   "startMs": 45238,
+   "endMs": 50000,
+   "text": "O bring back my Bonnie to me"
+  },
+  {
+   "startMs": 53810,
+   "endMs": 58571,
+   "text": "O blow ye winds over the ocean"
+  },
+  {
+   "startMs": 59524,
+   "endMs": 64857,
+   "text": "O blow ye winds over the sea"
+  },
+  {
+   "startMs": 65238,
+   "endMs": 70000,
+   "text": "O blow ye winds over the ocean"
+  },
+  {
+   "startMs": 70952,
+   "endMs": 75714,
+   "text": "And bring back my Bonnie to me"
+  },
+  {
+   "startMs": 77143,
+   "endMs": 82286,
+   "text": "Bring back, bring back,"
+  },
+  {
+   "startMs": 82381,
+   "endMs": 88429,
+   "text": "O bring back my Bonnie to me, to me"
+  },
+  {
+   "startMs": 88571,
+   "endMs": 93714,
+   "text": "Bring back, bring back,"
+  },
+  {
+   "startMs": 93810,
+   "endMs": 98571,
+   "text": "O bring back my Bonnie to me"
+  },
+  {
+   "startMs": 102381,
+   "endMs": 107143,
+   "text": "The winds have blown over the ocean"
+  },
+  {
+   "startMs": 108095,
+   "endMs": 113429,
+   "text": "The winds have blown over the sea"
+  },
+  {
+   "startMs": 113810,
+   "endMs": 118571,
+   "text": "The winds have blown over the ocean"
+  },
+  {
+   "startMs": 119524,
+   "endMs": 124286,
+   "text": "And brought back my Bonnie to me"
+  },
+  {
+   "startMs": 125714,
+   "endMs": 130857,
+   "text": "Bring back, bring back,"
+  },
+  {
+   "startMs": 130952,
+   "endMs": 137000,
+   "text": "O bring back my Bonnie to me, to me"
+  },
+  {
+   "startMs": 137143,
+   "endMs": 142286,
+   "text": "Bring back, bring back,"
+  },
+  {
+   "startMs": 142381,
+   "endMs": 147143,
+   "text": "O bring back my Bonnie to me"
+  }
+ ],
+ "sections": [
+  {
+   "id": "verse-1",
+   "name": "Verse 1",
+   "startMs": 5238,
+   "endMs": 28000,
+   "part": "A"
+  },
+  {
+   "id": "chorus-1",
+   "name": "Chorus",
+   "startMs": 28571,
+   "endMs": 50857,
+   "part": "together"
+  },
+  {
+   "id": "verse-2",
+   "name": "Verse 2",
+   "startMs": 53810,
+   "endMs": 76571,
+   "part": "B"
+  },
+  {
+   "id": "chorus-2",
+   "name": "Chorus",
+   "startMs": 77143,
+   "endMs": 99429,
+   "part": "together",
+   "repeatOf": "chorus-1"
+  },
+  {
+   "id": "verse-3",
+   "name": "Last verse",
+   "startMs": 102381,
+   "endMs": 125143,
+   "part": "together",
+   "leader": "A"
+  },
+  {
+   "id": "chorus-3",
+   "name": "Last chorus",
+   "startMs": 125714,
+   "endMs": 148000,
+   "part": "together",
+   "repeatOf": "chorus-1"
+  }
+ ]
+}
