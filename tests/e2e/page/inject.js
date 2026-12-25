@@ -113,6 +113,7 @@
   if (navigator.mediaDevices) {
     const realGum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (c) => {
+      if (cfg.noCamera && c.video && !c.audio) throw new DOMException('No camera', 'NotFoundError');
       h.constraints.push(JSON.parse(JSON.stringify(c)));
       const out = new MediaStream();
       if (c.audio) {

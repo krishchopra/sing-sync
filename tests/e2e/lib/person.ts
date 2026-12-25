@@ -50,6 +50,7 @@ export class Person {
     const slots = Array.from({ length: CYCLE }, (_, i) => i);
     const cfg = {
       worklet: file('ear.worklet.js'),
+      noCamera: !!process.env.NO_CAMERA,
       clockSkewMs: opts.clockSkewMs ?? 0,
       reportedOutputMs: device.reportedOutputMs ?? device.outputMs,
       reportedInputMs: device.reportedInputMs ?? device.inputMs + CAPTURE_MS,
