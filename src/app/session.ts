@@ -1,14 +1,12 @@
-import type { CreateDuetEngine, DuetEngine, EngineSnapshot, Levels } from '../shared/engine.ts'
+import type { DuetEngine, EngineSnapshot, Levels } from '../shared/engine.ts'
 import type { Person, RoomState, ServerMessage } from '../shared/protocol.ts'
 import { other, type Singer, type Song } from '../shared/song.ts'
+import { createDuetEngine, tuneOpusSdp } from '../sync/index.ts'
 import { forSeat, getSong, saveSong, type SavedSong } from './library.ts'
 import { micProblem, openCamera, openMic } from './media.ts'
 import { PartnerChannel, Peer } from './peer.ts'
 import { RoomSocket } from './roomSocket.ts'
 import { initialSong } from './songs.ts'
-import { createStandInEngine } from './standInEngine.ts'
-
-const createEngine: CreateDuetEngine = createStandInEngine
 
 export interface SessionState {
   status: 'joining' | 'in-room' | 'refused'
@@ -26,11 +24,14 @@ export interface SessionState {
   headphones: boolean
   track: 'none' | 'loading' | 'ready' | 'failed'
   engine: EngineSnapshot
-  duet: 'silent' | 'preparing' | 'playing'
+  /** idle, listening, or what the last headphone check found. */
+  check: 'idle' | 'listening' | 'done' | 'unheard'
   notice: string | null
 }
 
-const idle: EngineSnapshot = { phase: 'idle', leader: null, roundTripMs: null, duetReady: false, error: null }
+const idle: EngineSnapshot = { phase: 'idle', leader: null, roundTripMs: null, duetReady: false, voiceLatencyMs: 0, error: null }
+
+const LATENCY_KEY = 'sing-sync-voice-latency'
 
 function seatToken(): string {
   const key = 'sing-sync-token'
@@ -44,7 +45,7 @@ export class Session {
   private state: SessionState = {
     status: 'joining', refusal: null, me: 'A', room: null, online: false, call: 'waiting',
     localVideo: null, remoteVideo: null, micOn: true, cameraOn: true, hasCamera: false, headphones: true,
-    track: 'none', engine: idle, duet: 'silent', notice: null,
+    track: 'none', engine: idle, check: 'idle', notice: null,
   }
   private listeners = new Set<() => void>()
   private token = seatToken()
@@ -58,7 +59,8 @@ export class Session {
   private mic: MediaStream | null = null
   private loadedRevision = -1
   private tracks = new Map<string, Promise<AudioBuffer>>()
-  private duetSource: AudioBufferSourceNode | null = null
+  /** Chrome only hands a call's audio to Web Audio while a media element is also playing it. */
+  private keepAlive = Object.assign(new Audio(), { muted: true })
   private left = false
   private context: AudioContext
 
@@ -143,7 +145,7 @@ export class Session {
 
   // ------------------------------------------------------------------ engine
   private createEngine() {
-    const engine = createEngine({
+    const engine = createDuetEngine({
       context: this.context,
       me: this.state.me,
       channel: this.channel,
@@ -152,16 +154,10 @@ export class Session {
     this.engine = engine
     engine.setMic(this.mic)
     this.outgoing.addTrack(engine.outgoing.getAudioTracks()[0])
-    engine.subscribe(() => {
-      const snapshot = engine.getSnapshot()
-      if (snapshot.phase === 'starting' || snapshot.phase === 'singing') this.silenceDuet()
-      this.patch({ engine: snapshot })
-    })
-    this.channel.onMessage((m) => {
-      const type = (m as { type?: string } | null)?.type
-      if (type === 'app:play-duet') void this.playDuet(false)
-      if (type === 'app:stop-duet') this.silenceDuet()
-    })
+    const remembered = Number(localStorage.getItem(LATENCY_KEY) ?? NaN)
+    if (Number.isFinite(remembered)) engine.setVoiceLatency(remembered)
+    engine.subscribe(() => this.patch({ engine: engine.getSnapshot() }))
+    this.patch({ engine: engine.getSnapshot() })
   }
 
   private loadTrack(url: string): Promise<AudioBuffer> {
@@ -254,8 +250,11 @@ export class Session {
       {
         polite: this.state.me === 'B',
         iceServers: this.state.room!.iceServers,
+        tuneSdp: tuneOpusSdp,
         signal: (data) => this.socket.send({ type: 'signal', to: pageId, data }),
         onStream: (stream) => {
+          this.keepAlive.srcObject = stream
+          this.keepAlive.play().catch(() => {})
           this.engine?.setRemote(stream)
           this.patch({ remoteVideo: stream })
           stream.onremovetrack = () => this.patch({ remoteVideo: stream })
@@ -281,6 +280,7 @@ export class Session {
     this.peer?.close()
     this.peer = null
     this.peerFor = null
+    this.keepAlive.srcObject = null
     this.engine?.setRemote(null)
     this.patch({ call: 'waiting', remoteVideo: null })
   }
@@ -316,7 +316,6 @@ export class Session {
   }
 
   async start() {
-    this.stopDuet()
     this.patch({ notice: null })
     try {
       await this.context.resume()
@@ -335,44 +334,29 @@ export class Session {
     this.patch({ notice: null })
   }
 
-  /** Plays the finished take for both people at about the same moment. */
-  async playDuet(tellPartner = true) {
-    if (!this.engine || this.state.duet !== 'silent') return
-    if (tellPartner) this.channel.send({ type: 'app:play-duet' })
-    this.patch({ duet: 'preparing' })
+  /** Plays the finished take for both people. */
+  async playDuet() {
     try {
-      const buffer = await this.engine.renderDuet()
-      if ((this.state.duet as string) !== 'preparing') return
-      const source = new AudioBufferSourceNode(this.context, { buffer })
-      source.connect(this.context.destination)
-      source.onended = () => this.duetSource === source && this.silenceDuet()
-      source.start()
-      this.duetSource = source
-      this.duetStartedAt = this.context.currentTime
-      this.patch({ duet: 'playing' })
+      await this.engine?.playDuet()
     } catch (error) {
       console.error(error)
-      this.patch({ duet: 'silent', notice: 'The duet could not be played. Give it a few seconds, then try again.' })
+      this.patch({ notice: 'The duet could not be played. Give it a few seconds, then try again.' })
     }
   }
-  private duetStartedAt = 0
 
-  duetPositionMs(): number {
-    return this.duetSource ? (this.context.currentTime - this.duetStartedAt) * 1000 : 0
+  /** The person holds a headphone to the microphone while the engine plays a few chirps. */
+  async checkHeadphones() {
+    if (!this.engine || this.state.check === 'listening') return
+    this.patch({ check: 'listening' })
+    const found = await this.engine.measureVoiceLatency().catch(() => null)
+    if (found !== null) localStorage.setItem(LATENCY_KEY, String(found))
+    this.patch({ check: found === null ? 'unheard' : 'done' })
   }
 
-  stopDuet() {
-    if (this.state.duet === 'silent') return
-    this.channel.send({ type: 'app:stop-duet' })
-    this.silenceDuet()
-  }
-
-  private silenceDuet() {
-    if (this.state.duet === 'silent') return
-    const source = this.duetSource
-    this.duetSource = null
-    source?.stop()
-    this.patch({ duet: 'silent' })
+  setVoiceLatency(ms: number | null) {
+    if (ms === null) localStorage.removeItem(LATENCY_KEY)
+    else localStorage.setItem(LATENCY_KEY, String(ms))
+    this.engine?.setVoiceLatency(ms)
   }
 
   async renderDuet(): Promise<AudioBuffer> {
@@ -382,7 +366,6 @@ export class Session {
   leave() {
     if (this.left) return
     this.left = true
-    this.silenceDuet()
     this.socket.close()
     this.closeCall()
     this.engine?.dispose()

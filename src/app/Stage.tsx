@@ -16,7 +16,7 @@ export function Stage({ session, state, names }: RoomProps) {
 
   useFrame(() => {
     const ms = session.positionMs()
-    if (playhead.current) playhead.current.style.left = `${Math.min(100, (ms / song.durationMs) * 100)}%`
+    if (playhead.current) playhead.current.style.left = `${Math.max(0, Math.min(100, (ms / song.durationMs) * 100))}%`
     if (position.current) position.current.dataset.ms = ms.toFixed(1)
     const next = Math.floor(ms / 50) * 50
     if (next !== tick) setTick(next)
@@ -29,7 +29,7 @@ export function Stage({ session, state, names }: RoomProps) {
       <footer className="stage-bar">
         <Timeline song={song} playhead={playhead} />
         <div className="row">
-          <span className="time" ref={position} data-testid="song-position">{clock(tick)}</span>
+          <span className="time" ref={position} data-testid="song-position">{clock(Math.max(0, tick))}</span>
           <Volumes session={session} partnerName={names[other(state.me)]} />
           <button onClick={() => session.stop()} data-testid="stop-song">Stop</button>
         </div>
@@ -64,7 +64,7 @@ export function cueFor(song: Song, ms: number, me: Singer, names: Record<Singer,
 
 function Cue(props: { song: Song; ms: number; me: Singer; names: Record<Singer, string>; leaderNow: Singer | null; phase: string }) {
   const cue = cueFor(props.song, props.ms, props.me, props.names)
-  const starting = props.phase === 'starting'
+  const starting = props.phase === 'starting' || props.ms < 0
   return (
     <div className="cue" data-part={cue.part ?? 'none'} data-testid="current-leader" data-leader={props.leaderNow ?? ''}>
       <p className="cue-section" data-testid="current-section" data-section-id={cue.section?.id ?? ''}>{cue.section?.name ?? '\u00a0'}</p>

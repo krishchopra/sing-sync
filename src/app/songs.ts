@@ -30,6 +30,7 @@ export const syncTestSong: Song = {
   ],
 }
 
-export function initialSong(): Song {
-  return new URLSearchParams(location.search).get('song') === 'sync-test' ? syncTestSong : demoSong
-}
+// Read once at load: joining a room replaces the address.
+const requested = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('song')
+
+export const initialSong = (): Song => (requested === 'sync-test' ? syncTestSong : demoSong)

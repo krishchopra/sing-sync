@@ -13,10 +13,10 @@ export function Finale({ session, state, names, onBack }: RoomProps & { onBack: 
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState(false)
   const partner = names[other(state.me)]
-  const playing = state.duet === 'playing'
+  const playing = state.engine.phase === 'duet'
 
   useFrame(() => {
-    const now = session.duetPositionMs()
+    const now = playing ? session.positionMs() : 0
     if (playhead.current) playhead.current.style.left = `${Math.min(100, (now / song.durationMs) * 100)}%`
     const next = Math.floor(now / 50) * 50
     if (next !== ms) setMs(next)
@@ -48,8 +48,8 @@ export function Finale({ session, state, names, onBack }: RoomProps & { onBack: 
       </div>
       {playing ? <Lyrics song={song} ms={ms} /> : (
         <div className="finale-actions">
-          <button className="primary big" data-testid="play-duet" disabled={!state.engine.duetReady || state.duet === 'preparing'} onClick={() => session.playDuet()}>
-            {state.duet === 'preparing' ? 'Mixing…' : 'Play our duet'}
+          <button className="primary big" data-testid="play-duet" disabled={!state.engine.duetReady} onClick={() => session.playDuet()}>
+            Play our duet
           </button>
           <div className="row">
             <button onClick={() => session.start()} disabled={state.call !== 'connected'}>Sing it again</button>
@@ -61,7 +61,7 @@ export function Finale({ session, state, names, onBack }: RoomProps & { onBack: 
       )}
       <footer className="stage-bar">
         <Timeline song={song} playhead={playhead} />
-        {playing && <div className="row end"><button onClick={() => session.stopDuet()}>Stop</button></div>}
+        {playing && <div className="row end"><button onClick={() => session.stop()}>Stop</button></div>}
       </footer>
     </div>
   )
