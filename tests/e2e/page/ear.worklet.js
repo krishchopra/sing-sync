@@ -14,12 +14,14 @@ class Ear extends AudioWorkletProcessor {
     this.ri = 0;
     this.bank = o.trackHz.map((hz) => ({ w: 2 * Math.PI * hz / sampleRate, re: 0, im: 0, hist: new Float32Array(this.W * 2), quiet: true }));
     this.notes = [];                        // { frame, beat }
+    this.doubt = null;                      // a note that did not fit the pulse
+    this.recent = [];
     this.last = null;                       // { frame, beat } of the last beat heard or felt
     this.carried = 0;                       // beats sung on feel alone since the last one heard
     this.pcm = [];
     this.port.onmessage = ({ data }) => {
       if (data.singing !== undefined) this.singing = data.singing;
-      if (data.active !== undefined) { this.active = data.active; this.last = null; this.notes = []; }
+      if (data.active !== undefined) { this.active = data.active; this.last = this.doubt = null; this.recent = []; this.notes = []; }
       if (data.flush) { this.flush(); this.port.postMessage({ flushed: true }); }
     };
   }
@@ -36,8 +38,38 @@ class Ear extends AudioWorkletProcessor {
   feel(frame, beat) {
     const next = beat + 1;
     this.last = { frame, beat };
+    if (this.notes.some((n) => n.beat === next && n.frame <= currentFrame)) return;
     this.notes = this.notes.filter((n) => n.beat !== next);
     if (!this.singing || this.singing.includes(next)) this.notes.push({ frame: frame + this.o.beatSec * sampleRate, beat: next });
+  }
+
+  /**
+   * Decide which beat a heard note is. One stray or damaged note never moves a singer: the
+   * pulse only jumps (at a handover) once two notes in a row agree on the new place.
+   */
+  place(onset, slot) {
+    const n = this.o.trackHz.length, period = this.o.beatSec * sampleRate;
+    const follows = (from) => {
+      const steps = Math.round((onset - from.frame) / period);
+      return steps >= 1 && (from.beat + steps) % n === slot && Math.abs(onset - from.frame - steps * period) < 0.3 * period ? from.beat + steps : null;
+    };
+    let beat = this.last && follows(this.last);
+    if (beat === null) {
+      const agreed = this.doubt && follows(this.doubt) !== null;
+      this.doubt = { frame: onset, beat: slot };
+      if (!agreed) return;
+      if (this.last) {
+        const about = this.last.beat + Math.round((onset - this.last.frame) / period);
+        beat = about + ((((slot - about) % n) + n + 2) % n) - 2;
+      } else beat = slot;
+      this.recent = [];
+    }
+    this.doubt = null;
+    this.carried = 0;
+    // The pulse is the middle one of the last three notes, so one smeared onset is ignored.
+    this.recent = [...this.recent, { frame: onset, beat }].slice(-3);
+    const says = this.recent.map((r) => r.frame + (beat - r.beat) * period).sort((a, b) => a - b);
+    this.feel(says[says.length >> 1], beat);
   }
 
   hear(x, frame) {
@@ -63,13 +95,7 @@ class Ear extends AudioWorkletProcessor {
       let i = 0;
       while (i < b.hist.length - 1 && b.hist[(frame - i + b.hist.length) % b.hist.length] >= top / 2) i++;
       const onset = frame - i - this.W / 2;
-      let beat = s;
-      if (this.last) {
-        const about = this.last.beat + Math.round((onset - this.last.frame) / (this.o.beatSec * sampleRate));
-        beat = about + ((((s - about) % n) + n + 2) % n) - 2;
-      }
-      this.carried = 0;
-      this.feel(onset, beat);
+      this.place(onset, s);
     }
     // A beat lost on the network: keep the pulse going for up to two, like a person would.
     if (this.last && frame - this.last.frame > (this.o.beatSec + 0.1) * sampleRate && this.carried < 2) {

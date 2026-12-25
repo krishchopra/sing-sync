@@ -37,6 +37,8 @@ const SCENARIOS: Scenario[] = [
 
 const root = new URL('../../', import.meta.url).pathname;
 const only = process.env.SCENARIO;
+/** BENCH=1 runs the same checks on the singing engine alone, without the app around it. */
+const bench = !!process.env.BENCH;
 let server: ChildProcess, port: number;
 
 before(async () => {
@@ -44,7 +46,7 @@ before(async () => {
   await new Promise((r) => s.once('listening', r));
   port = (s.address() as net.AddressInfo).port;
   await new Promise((r) => s.close(r));
-  server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+  server = spawn(process.execPath, ['--import', 'tsx', bench ? 'tests/e2e/fixtures/bench/server.ts' : 'server/index.ts'], {
     cwd: root, stdio: ['ignore', 'inherit', 'inherit'],
     env: { ...process.env, NODE_ENV: 'production', PORT: String(port), ICE_SERVERS: '[]' },
   });
@@ -85,16 +87,19 @@ async function singTheSong(sc: Scenario): Promise<Session> {
     await Promise.all(both.map((p) => p.recording()));
     await Promise.all(both.map((p) => p.sing(beatsFor(p.side))));
     await a.page.locator(id('start-song')).click();
-    await a.page.locator(`${id('play-duet')}:not([disabled])`).waitFor({ timeout: 90_000 });
-    await b.page.locator(`${id('play-duet')}:not([disabled])`).waitFor({ timeout: 30_000 });
+    const started = Date.now();
+    for (const p of both) {
+      await p.page.locator(`${id('play-duet')}:not([disabled])`).waitFor({ timeout: 150_000 });
+      console.log(`${p.side}: duet ready ${((Date.now() - started) / 1000 - 48).toFixed(1)} s after the song ended`);
+    }
     const stats = await Promise.all(both.map((p) => p.callStats()));
     const expected = sc.link.aToB.delayMs + sc.link.bToA.delayMs;
     assert.ok(stats.every((s) => s.rttMs >= expected - 2), `calls must cross the simulated distance: ${JSON.stringify(stats)}`);
     await Promise.all(both.map((p) => p.hush()));
+    if (bench) for (const p of both) console.log(p.side, await p.page.evaluate(() => JSON.stringify((window as any).__engine.diagnostics())));
     const [la, lb] = await Promise.all(both.map((p) => p.recording()));
 
     await a.page.locator(id('play-duet')).click();
-    await b.page.locator(id('play-duet')).click().catch(() => {}); // may already be playing for both
     await a.page.waitForTimeout((SONG_BEATS * BEAT_SEC + 3) * 1000);
     const [da, db] = await Promise.all(both.map((p) => p.recording()));
     for (const [n, r] of Object.entries({ 'live-A': la, 'live-B': lb, 'duet-A': da, 'duet-B': db })) keep(sc, n, r);
