@@ -46,8 +46,10 @@ describe('plan', () => {
 
   it('records only the sections each person sings, without doubling neighbours', () => {
     const { takes } = buildPlan(typical)
-    expect(takes.filter((t) => t.singer === 'A').map((t) => t.sectionId)).toEqual(['pre', 'c1', 'c2', 'v1', 'v3', 'outro'].sort((a, b) => order(a) - order(b)))
-    expect(takes.filter((t) => t.singer === 'B').map((t) => t.sectionId)).toEqual(['v2', 'pre', 'c1', 'c2', 'outro'])
+    const sections = (singer: string) => [...new Set(takes.filter((t) => t.singer === singer).map((t) => t.sectionId))]
+    expect(sections('A')).toEqual(['v1', 'pre', 'c1', 'v3', 'c2', 'outro'])
+    expect(sections('B')).toEqual(['v2', 'pre', 'c1', 'c2', 'outro'])
+    expect(Math.max(...takes.map((t) => t.to - t.from))).toBeLessThanOrEqual(4)
     for (const singer of ['A', 'B']) {
       const mine = takes.filter((t) => t.singer === singer)
       mine.slice(1).forEach((t, i) => expect(t.from).toBeGreaterThanOrEqual(mine[i].to))
@@ -56,9 +58,13 @@ describe('plan', () => {
 
   it('gives the repeated chorus leader the partner’s earlier take', () => {
     const { replays, takes } = buildPlan(typical)
-    expect(replays).toHaveLength(1)
-    expect(replays[0]).toMatchObject({ leader: 'A', shift: 18, from: 42, to: 50 })
-    expect(takes[replays[0].take]).toMatchObject({ singer: 'B', sectionId: 'c1' })
+    for (const r of replays) {
+      expect(r).toMatchObject({ leader: 'A', shift: 18 })
+      expect(takes[r.take]).toMatchObject({ singer: 'B', sectionId: 'c1' })
+    }
+    expect(replays[0].from).toBeLessThanOrEqual(42)
+    expect(replays[replays.length - 1].to).toBeGreaterThanOrEqual(50)
+    replays.slice(1).forEach((r, i) => expect(r.from).toBeCloseTo(replays[i].to))
   })
 
   it('finds the lead at any position', () => {
@@ -66,8 +72,6 @@ describe('plan', () => {
     expect([-1, 5, 9, 25, 40, 55].map((t) => plan.leads[leadIndexAt(plan, t)].leader)).toEqual(['A', 'A', 'B', 'B', 'A', 'B'])
   })
 })
-
-const order = (id: string) => typical.sections.findIndex((s) => s.id === id)
 
 describe('bridge', () => {
   const handover = { from: 'A', to: 'B', release: 8, join: 11.5, start: 12 } as const

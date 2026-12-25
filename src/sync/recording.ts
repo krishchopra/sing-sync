@@ -51,8 +51,10 @@ function sincTable(cutoff: number): Float32Array {
   return table
 }
 
-/** Rate at which takes are stored and sent. Keeps everything a voice has below 15 kHz. */
-export const TAKE_RATE = 32000
+/** Rate at which takes are stored and sent, whatever the device uses. */
+export const TAKE_RATE = 48000
+/** Seconds of extra sound kept on both ends of every take, so that neighbours can blend. */
+export const TAKE_PAD = 0.02
 
 /**
  * Cuts [from, to) of song time out of a recording.

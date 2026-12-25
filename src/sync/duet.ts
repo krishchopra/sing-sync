@@ -1,5 +1,5 @@
 import type { TakeSpec } from './plan.ts'
-import { TAKE_RATE } from './recording.ts'
+import { TAKE_PAD, TAKE_RATE } from './recording.ts'
 
 const FADE = 0.015
 
@@ -45,7 +45,7 @@ export function mixDuet(
       const last = Math.min(left.length, Math.floor(spec.to * sampleRate))
       for (let i = first; i < last; i++) {
         const t = i / sampleRate
-        const at = (t - spec.from) * TAKE_RATE
+        const at = (t - spec.from + TAKE_PAD) * TAKE_RATE
         const k = Math.floor(at)
         let v = (audio[k] ?? 0) + ((audio[k + 1] ?? 0) - (audio[k] ?? 0)) * (at - k)
         if (!joinsBefore) v *= Math.min(1, (t - spec.from) / FADE)
