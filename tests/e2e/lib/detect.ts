@@ -5,8 +5,9 @@ export interface Heard { source: Source; slot: number; at: number; level: number
 
 /**
  * Finds every note in a recording and when it started, in seconds from the first sample.
- * Correlates with each pitch over exactly one note length: the magnitude peaks where the
- * window lines up with the note, wherever its phase or volume ended up.
+ * Follows the loudness of each pitch through a 20 ms window (over which the pitches do not
+ * leak into each other), then slides one note length along it: the sum peaks where the two
+ * line up. Loudness, not phase, so a tiny splice inside a note does not shift its start.
  */
 export function detectNotes(x: Float32Array, rate: number, minLevel = 0.01): Heard[] {
   const heard: Heard[] = [];
@@ -21,11 +22,18 @@ export function detectNotes(x: Float32Array, rate: number, minLevel = 0.01): Hea
       re[i + 1] = re[i] + x[i] * Math.cos(w * i);
       im[i + 1] = im[i] + x[i] * Math.sin(w * i);
     }
-    const mag = new Float64Array(frames);
-    for (let f = 0; f < frames; f++) {
-      const a = f * hop;
-      mag[f] = (2 / win) * Math.hypot(re[a + win] - re[a], im[a + win] - im[a]);
+    // short[g] is centred on g * hop.
+    const short = new Float64Array(frames + Math.ceil(win / hop) + 1);
+    const half = Math.round(0.01 * rate);
+    for (let g = 0; g < short.length; g++) {
+      const lo = Math.min(x.length, Math.max(0, g * hop - half)), hi = Math.min(x.length, g * hop + half);
+      short[g] = (1 / half) * Math.hypot(re[hi] - re[lo], im[hi] - im[lo]);
     }
+    const sum = new Float64Array(short.length + 1);
+    for (let g = 0; g < short.length; g++) sum[g + 1] = sum[g] + short[g];
+    const span = Math.round(win / hop);
+    const mag = new Float64Array(frames);
+    for (let f = 0; f < frames; f++) mag[f] = (sum[f + span] - sum[f]) / span;
     // A peak must be the largest value within a note length either side.
     const guard = Math.round((NOTE_SEC * rate) / hop);
     for (let f = 1; f < frames - 1; f++) {

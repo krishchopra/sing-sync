@@ -29,10 +29,16 @@ export function addNote(out: Float32Array, rate: number, startSec: number, hz: n
   }
 }
 
-/** One note per beat for `beats` beats; beat 0 is at `leadInSec`. */
+/** A melody that never repeats, well above the measured pitches. Real music varies; apps may rely on that to find their place. */
+const melody = (beat: number) => 1800 + 50 * ((beat * beat * 7 + beat * 13 + ((beat * 2654435761) >>> 27)) % 31);
+
+/** One note per beat for `beats` beats, plus the melody; beat 0 is at `leadInSec`. */
 export function renderTrack(rate: number, beats: number, beatSec: number, leadInSec = 0, gain = 0.25): Float32Array {
   const out = new Float32Array(Math.ceil((leadInSec + beats * beatSec + 0.5) * rate));
-  for (let k = 0; k < beats; k++) addNote(out, rate, leadInSec + k * beatSec, pitch('track', k), gain);
+  for (let k = 0; k < beats; k++) {
+    addNote(out, rate, leadInSec + k * beatSec, pitch('track', k), gain);
+    for (let half = 0; half < 2; half++) addNote(out, rate, leadInSec + (k + half / 2) * beatSec, melody(2 * k + half), gain * 0.6);
+  }
   return out;
 }
 
