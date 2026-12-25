@@ -119,19 +119,24 @@ async function singTheSong(sc: Scenario): Promise<Session> {
 function keep(sc: Scenario, name: string, r: Recording) {
   if (!process.env.KEEP_AUDIO) return;
   mkdirSync(process.env.KEEP_AUDIO, { recursive: true });
-  const mix = r.ear.map((x, i) => x + r.mouth[i]);
-  writeFileSync(`${process.env.KEEP_AUDIO}/${sc.name.replaceAll(/\W+/g, '-')}-${name}.wav`, toWav(mix, r.rate));
+  const path = `${process.env.KEEP_AUDIO}/${sc.name.replaceAll(/\W+/g, '-')}-${name}`;
+  writeFileSync(`${path}-ear.wav`, toWav(r.ear, r.rate));
+  if (name.startsWith('live')) writeFileSync(`${path}-mouth.wav`, toWav(r.mouth, r.rate));
 }
 
 const other = (s: Side): Side => (s === 'A' ? 'B' : 'A');
 
-/** Every beat of the section must be there and within the target; one lost note per section is allowed on a lossy line. */
-function inTime(t: { diagnostic(m: string): void }, what: string, found: { ms: number | null }[], beats: number) {
+/**
+ * Every beat of the section must be there and within the target. Live, one note per section may be lost to the
+ * network. Recordings get no such allowance: a note bent out of tune also counts as missing, since it is no longer the
+ * pitch that was sung.
+ */
+function inTime(t: { diagnostic(m: string): void }, what: string, found: { ms: number | null }[], beats: number, mayLose = 1) {
   const ms = found.flatMap((f) => (f.ms === null ? [] : [f.ms])).sort((x, y) => x - y);
   const worst = ms.length ? ms.reduce((w, x) => (Math.abs(x) > Math.abs(w) ? x : w), 0) : NaN;
   const line = `${what}: median ${ms.length ? ms[ms.length >> 1].toFixed(1) : '-'} ms, worst ${worst.toFixed(1)} ms, ${ms.length} of ${beats} beats`;
   t.diagnostic(line);
-  assert.ok(ms.length >= beats - 1, `missing notes. ${line}`);
+  assert.ok(ms.length >= beats - mayLose, `missing notes. ${line}`);
   assert.ok(Math.abs(worst) <= TARGET_MS, `outside ${TARGET_MS} ms. ${line}`);
 }
 
@@ -174,16 +179,16 @@ for (const sc of SCENARIOS.filter((s) => !only || s.name.includes(only))) {
 
       if (sec.replayOf !== undefined) test(`${sec.name}: ${sec.leader} hears the earlier harmony, in time`, (t) =>
         inTime(t, `${follower}'s earlier take in ${sec.leader}'s ears`,
-          offBeat(s.live[sec.leader], follower, during(s.live[sec.leader], sec), sec.from - sec.replayOf!), sec.to - sec.from));
+          offBeat(s.live[sec.leader], follower, during(s.live[sec.leader], sec), sec.from - sec.replayOf!), sec.to - sec.from, 0));
     }
 
     for (const side of ['A', 'B'] as const) for (const sec of SECTIONS) {
       test(`final duet on ${side}'s side, ${sec.name}: every voice is in time`, (t) => {
         const beats = during(s.duet[side], sec);
-        for (const v of sec.sings) inTime(t, `${v} against the track`, offBeat(s.duet[side], v, beats), sec.to - sec.from);
+        for (const v of sec.sings) inTime(t, `${v} against the track`, offBeat(s.duet[side], v, beats), sec.to - sec.from, 0);
         if (sec.sings.length === 2) {
           const [x, y] = [offBeat(s.duet[side], 'A', beats), offBeat(s.duet[side], 'B', beats)];
-          inTime(t, 'voice against voice', x.map((p, i) => ({ ms: p.ms === null || y[i].ms === null ? null : p.ms - y[i].ms! })), sec.to - sec.from);
+          inTime(t, 'voice against voice', x.map((p, i) => ({ ms: p.ms === null || y[i].ms === null ? null : p.ms - y[i].ms! })), sec.to - sec.from, 0);
         }
       });
     }
