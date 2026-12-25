@@ -1,1 +1,1 @@
-# SingSync
+# sing-sync
