@@ -48,7 +48,7 @@ describe('singing along from the other side of the world', () => {
       expect(segment.locked).toBe(true)
       const clock = new SongClock()
       clock.push(segment)
-      const take = cutTake(sung, RATE, clock, voiceLatency, 6, 12)
+      const { audio: take } = cutTake(sung, RATE, clock, voiceLatency, 6, 12)
       expect(Math.abs(lateness(take, melody, 6))).toBeLessThan(0.002)
     })
   }
@@ -61,10 +61,34 @@ describe('singing along from the other side of the world', () => {
     const clock = new SongClock()
     clock.push(follow(heard, melody, 20, -0.5))
     for (const [from, to] of [[4, 9], [12, 17]]) {
-      const take = cutTake(sung, RATE, clock, 0.05, from, to)
+      const { audio: take } = cutTake(sung, RATE, clock, 0.05, from, to)
       expect(Math.abs(lateness(take, melody, from))).toBeLessThan(LIMIT / 3)
     }
   })
+
+  for (const jump of [0.01, 0.045, -0.03]) {
+    it(`keeps a held note in tune, without clicks, across a ${jump * 1000} ms change of delay`, () => {
+      const pitch = 440
+      const recording = record(Float32Array.from({ length: 20 * RATE }, (_, i) => 0.5 * Math.sin((2 * Math.PI * pitch * i) / RATE)), 20, (t) => t)
+      const clock = new SongClock()
+      clock.push(new Segment(0, [{ at: 0, offset: 0 }, { at: 8, offset: 0 }, { at: 8.4, offset: -jump }]))
+      const first = cutTake(recording, RATE, clock, 0, 6 - TAKE_PAD, 8.2 + TAKE_PAD)
+      const second = cutTake(recording, RATE, clock, 0, 8.2 - TAKE_PAD, 11 + TAKE_PAD, first.delay)
+      const pad = TAKE_PAD * TAKE_RATE
+      const whole = [...first.audio.slice(0, -pad), ...second.audio.slice(pad)]
+      for (let start = 0; start + 4800 <= whole.length; start += 2400) {
+        const ups: number[] = []
+        for (let i = start + 1; i < start + 4800; i++) {
+          if (whole[i - 1] < 0 && whole[i] >= 0) ups.push(i - whole[i] / (whole[i] - whole[i - 1]))
+        }
+        const heard = ((ups.length - 1) * TAKE_RATE) / (ups[ups.length - 1] - ups[0])
+        expect(Math.abs(1200 * Math.log2(heard / pitch))).toBeLessThan(5)
+      }
+      const steepest = whole.reduce((most, v, i) => (i ? Math.max(most, Math.abs(v - whole[i - 1])) : 0), 0)
+      expect(steepest).toBeLessThan((0.5 * 2 * Math.PI * pitch * 1.1) / TAKE_RATE)
+      expect(Math.abs(second.delay - jump)).toBeLessThan(0.0075)
+    })
+  }
 
   it('puts both voices within 30 ms of the track in the duet', () => {
     const lead = tune(24, 21)
@@ -78,8 +102,8 @@ describe('singing along from the other side of the world', () => {
       { singer: 'B' as const, sectionId: 'c', from: 5, to: 11 },
     ]
     const takes = new Map([
-      [0, cutTake(record(lead, 20, (t) => t - 1 - 0.04), RATE, leaderClock, 0.04, 5 - TAKE_PAD, 11 + TAKE_PAD) as Float32Array],
-      [1, cutTake(record(harmony, 20, (t) => t - 1.45 - 0.2), RATE, listenerClock, 0.2, 5 - TAKE_PAD, 11 + TAKE_PAD) as Float32Array],
+      [0, cutTake(record(lead, 20, (t) => t - 1 - 0.04), RATE, leaderClock, 0.04, 5 - TAKE_PAD, 11 + TAKE_PAD).audio as Float32Array],
+      [1, cutTake(record(harmony, 20, (t) => t - 1.45 - 0.2), RATE, listenerClock, 0.2, 5 - TAKE_PAD, 11 + TAKE_PAD).audio as Float32Array],
     ])
     const [mixed] = mixDuet([melody], RATE, specs, takes)
     const heard = decimate(mixed.slice(5.5 * RATE, 10.5 * RATE), factor)
@@ -93,7 +117,7 @@ describe('singing along from the other side of the world', () => {
   it('would fail without latency compensation', () => {
     const clock = new SongClock()
     clock.push(new Segment(0, [{ at: 0, offset: 0 }]))
-    const take = cutTake(record(melody, 20, (t) => t - 0.2), RATE, clock, 0, 6, 12)
+    const { audio: take } = cutTake(record(melody, 20, (t) => t - 0.2), RATE, clock, 0, 6, 12)
     expect(lateness(take, melody, 6)).toBeCloseTo(0.2, 2)
   })
 })
