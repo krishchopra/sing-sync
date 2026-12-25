@@ -22,7 +22,10 @@ export interface Handover {
   start: number
 }
 
-/** A piece of one singer's recording, always cut in song time. */
+/**
+ * A piece of one singer's recording, always cut in song time. Long sections are several takes, so the
+ * partner already has the start of a chorus while its end is still being sung.
+ */
 export interface TakeSpec {
   singer: Singer
   sectionId: string
@@ -36,6 +39,7 @@ export interface Replay {
   take: number
   /** Added to the take's song time to land in the repeated section. */
   shift: number
+  /** Where it plays in the repeated section. */
   from: number
   to: number
 }
@@ -52,6 +56,7 @@ const TAIL = 0.15
 const PICKUP = 0.5
 const TAKE_BEFORE = 0.8
 const TAKE_AFTER = 0.4
+const TAKE_LENGTH = 4
 
 export function buildPlan(song: Song): Plan {
   const leaders = resolveLeaders(song)
@@ -86,12 +91,11 @@ export function buildPlan(song: Song): Plan {
       // Neighbouring takes by one singer meet in the middle instead of overlapping, so no word doubles.
       const before = i > 0 ? (mine[i - 1].end + s.start) / 2 : 0
       const after = i < mine.length - 1 ? (s.end + mine[i + 1].start) / 2 : song.durationMs / 1000
-      takes.push({
-        singer,
-        sectionId: s.id,
-        from: Math.max(before, s.start - TAKE_BEFORE, 0),
-        to: Math.max(s.start, Math.min(after, s.end + TAKE_AFTER)),
-      })
+      const from = Math.max(before, s.start - TAKE_BEFORE, 0)
+      const to = Math.max(s.start, Math.min(after, s.end + TAKE_AFTER))
+      const count = Math.ceil((to - from) / TAKE_LENGTH)
+      const cut = (n: number) => (n === count ? to : from + ((to - from) * n) / count)
+      for (let n = 0; n < count; n++) takes.push({ singer, sectionId: s.id, from: cut(n), to: cut(n + 1) })
     })
   }
 
@@ -99,9 +103,12 @@ export function buildPlan(song: Song): Plan {
   for (const s of sections) {
     const source = sections.find((x) => x.id === s.repeatOf)
     if (s.part !== 'together' || !source || source.end > s.start) continue
-    const take = takes.findIndex((t) => t.sectionId === source.id && t.singer === other(s.leader))
-    if (take < 0) continue
-    replays.push({ leader: s.leader, take, shift: s.start - source.start, from: s.start, to: s.end })
+    const shift = s.start - source.start
+    takes.forEach((t, take) => {
+      if (t.sectionId !== source.id || t.singer !== other(s.leader)) return
+      const to = Math.min(t.to + shift, s.end + TAKE_AFTER)
+      if (to > t.from + shift) replays.push({ leader: s.leader, take, shift, from: t.from + shift, to })
+    })
   }
   return { leads, handovers, takes, replays }
 }
