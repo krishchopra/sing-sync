@@ -8,6 +8,7 @@ export class RoomSocket {
   private closed = false
   private retry = 0
   private timer: ReturnType<typeof setTimeout> | undefined
+  private keepAwake: ReturnType<typeof setInterval>
   private join: Extract<ClientMessage, { type: 'join' }>
   private onMessage: (m: ServerMessage) => void
   private onOnline: (online: boolean) => void
@@ -21,6 +22,8 @@ export class RoomSocket {
     this.onMessage = onMessage
     this.onOnline = onOnline
     this.connect()
+    // Free hosts put a quiet server to sleep after about 15 minutes, and a call can be quiet for longer.
+    this.keepAwake = setInterval(() => this.joined && this.send({ type: 'ping' }), 60_000)
   }
 
   private connect() {
@@ -57,6 +60,7 @@ export class RoomSocket {
   close() {
     this.closed = true
     clearTimeout(this.timer)
+    clearInterval(this.keepAwake)
     this.ws?.close()
   }
 }
