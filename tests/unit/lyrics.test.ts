@@ -79,6 +79,12 @@ describe('lyrics library', () => {
     const timed = parseLyrics('[00:01.00]a\n[00:02.00]b\n[00:03.00]c\n[00:04.00]a\n[00:05.00]b')
     expect(addStanzas(timed, 'a\nb\n\nc\n\na\nb').sections.map((s) => s.name)).toEqual(['Chorus', 'Verse 1', 'Chorus'])
   })
+  it('finds a chorus that comes back inside one long run of lines, even with a word changed', () => {
+    const rows = ['first thing here', 'second thing there', 'we sing it loud', 'we sing it far away', 'we sing it home', 'third thing now', 'fourth thing later', 'we sing it loud', 'we sing it so far away', 'we sing it home', 'goodbye']
+    const timed = parseLyrics(rows.map((r, i) => `[00:${String(i * 4).padStart(2, '0')}.00]${r}`).join('\n'))
+    const { sections } = addStanzas(timed, null)
+    expect(sections.map((s) => [s.name, s.lines.length])).toEqual([['Verse 1', 2], ['Chorus', 3], ['Verse 2', 2], ['Chorus', 3], ['Verse 3', 1]])
+  })
   it('slides words and parts together', () => {
     const s = shiftSong(syncTestSong, -500)
     expect([s.lines[0].startMs, s.sections[0].startMs]).toEqual([3500, 3500])

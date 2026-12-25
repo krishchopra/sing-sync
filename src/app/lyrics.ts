@@ -115,14 +115,17 @@ function nameSections(sections: DraftSection[]) {
  * Borrow the breaks when the words agree, or else break at the long pauses.
  */
 export function addStanzas(timed: Draft, plainText: string | null): Draft {
-  if (timed.sections.length > 2) return timed
+  const guessed = (name: string) => /^(verse|chorus)( \d+)?$/i.test(name)
+  // Real headers in the file beat anything we can guess.
+  if (timed.sections.some((s) => !guessed(s.name))) return timed
+  if (timed.sections.length > 2) return { ...timed, sections: pullOutChorus(timed.sections) }
   const lines = timed.sections.flatMap((s) => s.lines)
   const plain = plainText ? parseLyrics(plainText) : null
   const plainLines = plain?.sections.flatMap((s) => s.lines) ?? []
   let sections: DraftSection[] = []
   if (plain && plain.sections.length > 1 && plainLines.length === lines.length && plainLines.every((l, i) => normal(l.text) === normal(lines[i].text))) {
     let at = 0
-    sections = plain.sections.map((s) => ({ name: /^(verse|chorus)( \d+)?$/i.test(s.name) ? '' : s.name, lines: lines.slice(at, (at += s.lines.length)) }))
+    sections = plain.sections.map((s) => ({ name: guessed(s.name) ? '' : s.name, lines: lines.slice(at, (at += s.lines.length)) }))
   } else {
     const gaps = lines.slice(1).map((l, i) => l.startMs! - lines[i].startMs!)
     const typical = [...gaps].sort((a, b) => a - b)[gaps.length >> 1] ?? 4000
@@ -132,8 +135,57 @@ export function addStanzas(timed: Draft, plainText: string | null): Draft {
       sections.at(-1)!.lines.push(l)
     })
   }
-  nameSections(sections)
-  return { ...timed, sections }
+  return { ...timed, sections: pullOutChorus(sections) }
+}
+
+/** Mostly the same words, allowing for a changed word or an extra "oh". */
+function alike(a: string, b: string): boolean {
+  const x = new Set(normal(a).split(' ')), y = new Set(normal(b).split(' '))
+  const shared = [...x].filter((w) => y.has(w)).length
+  return shared / Math.max(x.size, y.size) >= 0.7
+}
+
+/** The longest run of lines that comes back later is the chorus. Cuts it out wherever it appears. */
+function pullOutChorus(sections: DraftSection[]): DraftSection[] {
+  const lines = sections.flatMap((s) => s.lines)
+  const cuts = new Set<number>()
+  let at = 0
+  for (const s of sections) cuts.add((at += s.lines.length))
+
+  let best = { start: 0, length: 0 }
+  for (let i = 0; i < lines.length; i++)
+    for (let j = i + 1; j < lines.length; j++) {
+      let k = 0
+      while (j + k < lines.length && i + k < j && k < 12 && alike(lines[i + k].text, lines[j + k].text)) k++
+      if (k > best.length) best = { start: i, length: k }
+    }
+  const chorusStarts = new Set<number>()
+  if (best.length >= 3)
+    for (let i = 0; i + best.length <= lines.length; ) {
+      const hits = Array.from({ length: best.length }, (_, k) => alike(lines[best.start + k].text, lines[i + k].text)).filter(Boolean).length
+      if (hits / best.length < 0.75) { i++; continue }
+      for (let k = 1; k < best.length; k++) cuts.delete(i + k)
+      cuts.add(i).add(i + best.length)
+      chorusStarts.add(i)
+      i += best.length
+    }
+
+  const pieces: DraftSection[] = []
+  let from = 0
+  for (const to of [...cuts].sort((a, b) => a - b)) {
+    if (to <= from) continue
+    const chorus = chorusStarts.has(from)
+    const last = pieces.at(-1)
+    const own = lines.slice(from, to)
+    // A stray single line belongs with the lines before it.
+    if (best.length >= 3 && own.length === 1 && last && last.name !== 'Chorus' && !chorus) last.lines.push(...own)
+    else pieces.push({ name: chorus ? 'Chorus' : best.length >= 3 ? 'Verse' : '', lines: own })
+    from = to
+  }
+  let verse = 0
+  if (best.length >= 3) for (const p of pieces) if (p.name === 'Verse') p.name = `Verse ${++verse}`
+  nameSections(pieces)
+  return pieces
 }
 
 /** Moves all lyrics and parts earlier or later against the music. */
