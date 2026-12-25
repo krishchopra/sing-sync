@@ -39,7 +39,7 @@ const MATCH_EVERY = 0.4
 const MATCH_WINDOW = 1.5
 const TRACK_IN_MIX = 0.7
 /** Browser buffering between a sent mix and a heard one, used until it has been measured. */
-const TYPICAL_BUFFERING = 0.15
+const TYPICAL_BUFFERING = 0.25
 const PARTNER_SILENT = 8
 
 /** A lead this device is performing: the track in its ears, and the same track in the outgoing mix. */
@@ -367,6 +367,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     ramp(micGate.gain, 1, at + r.voiceLatency + 0.2, 0.05)
     ramp(partnerGate.gain, 1, at, 0.05)
     r.heard = null
+    steadyPlayback(getPeerConnection(), false)
     update({ phase: 'finished', leader: null })
   }
 
@@ -416,6 +417,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     duetSource?.stop()
     duetSource = null
     rendered = null
+    steadyPlayback(getPeerConnection(), false)
     for (const g of [micGate.gain, partnerGate.gain]) {
       g.cancelScheduledValues(0)
       g.setTargetAtTime(1, context.currentTime, 0.02)
@@ -439,7 +441,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     const latency = voiceLatency()
     voiceDelay.delayTime.value = latency
     announce(false)
-    steadyPlayback(getPeerConnection())
+    steadyPlayback(getPeerConnection(), true)
     const r: Run = {
       id,
       voiceLatency: latency,
@@ -584,7 +586,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
       remoteSource = stream?.getAudioTracks().length ? context.createMediaStreamSource(stream) : null
       remoteSource?.connect(remoteInput)
       if (stream) {
-        steadyPlayback(getPeerConnection())
+        steadyPlayback(getPeerConnection(), run !== null && !run.ended)
         announce(true)
       }
     },
