@@ -46,8 +46,10 @@ export function detectNotes(x: Float32Array, rate: number, minLevel = 0.01): Hea
     }
   }
   heard.sort((p, q) => p.at - q.at);
-  // Leakage from a loud note into a neighbouring pitch is far quieter than the note itself.
-  return heard.filter((h) => !heard.some((o) => o !== h && Math.abs(o.at - h.at) < NOTE_SEC && o.level > h.level * 8));
+  // A note's edges leak faintly into other pitches. One source only ever sounds one note at a
+  // time, so there a stray is anything clearly quieter; between sources it must be far quieter.
+  return heard.filter((h) => !heard.some((o) =>
+    o !== h && Math.abs(o.at - h.at) < NOTE_SEC && o.level > h.level * (o.source === h.source ? 2 : 8)));
 }
 
 /** The correlation is a triangle; intersecting its two sides is steadier than its rounded tip. */
