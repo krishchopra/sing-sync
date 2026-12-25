@@ -73,7 +73,8 @@ interface Run {
   /** The same in the other direction, as measured here. */
   delayIn: number | null
   takes: Map<number, Float32Array<ArrayBuffer>>
-  cut: Set<number>
+  /** Takes already cut, with the delay each one ended on. */
+  cut: Map<number, number>
   replayed: Set<number>
   sender: TakeSender
   receiver: TakeReceiver
@@ -349,8 +350,11 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     plan!.takes.forEach((take, i) => {
       // Waits for the late end of the voice, and for the next timing readings to settle.
       if (take.singer !== me || r.cut.has(i) || position < take.to + r.voiceLatency + 1.5) return
-      r.cut.add(i)
-      const audio = cutTake(r.recording, rate, r.clock, r.voiceLatency, take.from - TAKE_PAD, take.to + TAKE_PAD)
+      const before = plan!.takes.findIndex((t) => t.singer === me && Math.abs(t.to - take.from) < 1e-6)
+      const { audio, delay } = cutTake(
+        r.recording, rate, r.clock, r.voiceLatency, take.from - TAKE_PAD, take.to + TAKE_PAD, r.cut.get(before),
+      )
+      r.cut.set(i, delay)
       r.takes.set(i, audio)
       const urgent = plan!.replays.some((x) => x.take === i)
       void encodeTake(audio, opus && partnerOpus).then((encoded) => {
@@ -459,7 +463,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
       delayOut: null,
       delayIn: null,
       takes: new Map(),
-      cut: new Set(),
+      cut: new Map(),
       replayed: new Set(),
       sender: new TakeSender((data) => channel.send(data)),
       receiver: new TakeReceiver(),
