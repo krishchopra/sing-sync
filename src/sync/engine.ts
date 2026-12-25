@@ -8,12 +8,13 @@ import type {
 } from '../shared/engine.ts'
 import type { Song } from '../shared/song.ts'
 import { CONFIDENT, decimate, decimation, findSound, slice } from './align.ts'
+import { canUseOpus, decodeTake, encodeTake } from './codec.ts'
 import { createCapture } from './captureWorklet.ts'
 import { mixDuet } from './duet.ts'
 import { steadyPlayback } from './media.ts'
 import { PeerClock } from './peerClock.ts'
 import { buildPlan, leadIndexAt, planBridge, type Plan } from './plan.ts'
-import { cutTake, Recording, TAKE_RATE } from './recording.ts'
+import { cutTake, Recording, TAKE_PAD, TAKE_RATE } from './recording.ts'
 import { HeardSegment, Segment, SongClock } from './songClock.ts'
 import { stretch } from './stretch.ts'
 import { TakeReceiver, TakeSender, type ChunkAck } from './takeTransfer.ts'
@@ -21,7 +22,7 @@ import { TakeReceiver, TakeSender, type ChunkAck } from './takeTransfer.ts'
 type Message =
   | { type: 'ping'; sent: number }
   | { type: 'pong'; sent: number; at: number }
-  | { type: 'hello'; song: string; voiceLatency: number; reply: boolean }
+  | { type: 'hello'; song: string; voiceLatency: number; opus: boolean; reply: boolean }
   | { type: 'start'; run: number }
   | { type: 'refuse'; run: number; reason: string }
   | { type: 'lead'; run: number; index: number; song: number; at: number }
@@ -38,7 +39,7 @@ const MATCH_EVERY = 0.4
 const MATCH_WINDOW = 1.5
 const TRACK_IN_MIX = 0.7
 /** Browser buffering between a sent mix and a heard one, used until it has been measured. */
-const TYPICAL_BUFFERING = 0.15
+const TYPICAL_BUFFERING = 0.25
 const PARTNER_SILENT = 8
 
 /** A lead this device is performing: the track in its ears, and the same track in the outgoing mix. */
@@ -124,6 +125,8 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
   let reference: Float32Array | null = null
   let partnerSong: string | null = null
   let partnerLatency = 0.03
+  let opus = false
+  let partnerOpus = false
   let chosenLatency: number | null = null
   let micLatency = 0.01
   let run: Run | null = null
@@ -325,21 +328,20 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
   const playReplays = (r: Run, position: number) => {
     plan!.replays.forEach((replay, i) => {
       const audio = r.takes.get(replay.take)
-      const { from } = plan!.takes[replay.take]
-      const begins = Math.max(0, from + replay.shift)
       if (replay.leader !== me || r.replayed.has(i) || !audio || !r.local) return
-      if (position < begins - LOOK_AHEAD || position > replay.to - 1) return
+      const begins = Math.max(0, replay.from - TAKE_PAD / 2)
+      if (position < begins - LOOK_AHEAD || position > replay.to - 0.3) return
       r.replayed.add(i)
       const buffer = context.createBuffer(1, audio.length, TAKE_RATE)
       buffer.copyToChannel(audio, 0)
       const level = gain(0, replayLevel)
       // If the recording only just arrived, it joins in partway, still on the beat.
       const at = Math.max(r.clock.contextAt(begins)!, context.currentTime + 0.03)
-      const into = r.clock.songAt(at)! - replay.shift - from
+      const into = r.clock.songAt(at)! - (replay.from - TAKE_PAD)
       play(r, buffer, [level], at, into)
-      fade(level.gain, 0, 1, at, 0.03)
-      const end = r.clock.contextAt(replay.to)! + 0.3
-      fade(level.gain, 1, 0, end, 0.1)
+      // Neighbouring takes overlap here, and fade across each other.
+      fade(level.gain, 0, 1, at, TAKE_PAD)
+      fade(level.gain, 1, 0, r.clock.contextAt(replay.to)! - TAKE_PAD / 2, TAKE_PAD)
     })
   }
 
@@ -348,9 +350,13 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
       // Waits for the late end of the voice, and for the next timing readings to settle.
       if (take.singer !== me || r.cut.has(i) || position < take.to + r.voiceLatency + 1.5) return
       r.cut.add(i)
-      const audio = cutTake(r.recording, rate, r.clock, r.voiceLatency, take.from, take.to)
+      const audio = cutTake(r.recording, rate, r.clock, r.voiceLatency, take.from - TAKE_PAD, take.to + TAKE_PAD)
       r.takes.set(i, audio)
-      r.sender.add(r.id, i, audio)
+      const urgent = plan!.replays.some((x) => x.take === i)
+      void encodeTake(audio, opus && partnerOpus).then((encoded) => {
+        r.sender.add(r.id, i, encoded, urgent)
+        r.sender.pump(context.currentTime)
+      })
     })
   }
 
@@ -361,6 +367,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     ramp(micGate.gain, 1, at + r.voiceLatency + 0.2, 0.05)
     ramp(partnerGate.gain, 1, at, 0.05)
     r.heard = null
+    steadyPlayback(getPeerConnection(), false)
     update({ phase: 'finished', leader: null })
   }
 
@@ -410,6 +417,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     duetSource?.stop()
     duetSource = null
     rendered = null
+    steadyPlayback(getPeerConnection(), false)
     for (const g of [micGate.gain, partnerGate.gain]) {
       g.cancelScheduledValues(0)
       g.setTargetAtTime(1, context.currentTime, 0.02)
@@ -433,7 +441,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     const latency = voiceLatency()
     voiceDelay.delayTime.value = latency
     announce(false)
-    steadyPlayback(getPeerConnection())
+    steadyPlayback(getPeerConnection(), true)
     const r: Run = {
       id,
       voiceLatency: latency,
@@ -470,7 +478,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
   }
 
   const announce = (reply: boolean) =>
-    send({ type: 'hello', song: songKey, voiceLatency: voiceLatency(), reply })
+    send({ type: 'hello', song: songKey, voiceLatency: voiceLatency(), opus, reply })
 
   const setLatency = (seconds: number | null) => {
     chosenLatency = seconds === null ? null : Math.min(2, Math.max(0, seconds))
@@ -510,6 +518,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
       case 'hello':
         partnerSong = m.song
         partnerLatency = m.voiceLatency
+        partnerOpus = m.opus
         if (m.reply) announce(false)
         return
       case 'start': {
@@ -554,7 +563,14 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
       const got = run?.receiver.receive(data, run.id)
       if (!run || !got) return
       send(got.ack)
-      if (got.done) run.takes.set(got.done.take, got.done.audio)
+      const r = run
+      const { done } = got
+      if (done) {
+        decodeTake(done).then(
+          (audio) => r.takes.set(done.take, audio),
+          () => update({ error: 'A recording from your partner could not be read.' }),
+        )
+      }
     } else if (data && typeof data === 'object' && 'type' in data) receive(data as Message)
   })
   let pings = 0
@@ -570,7 +586,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
       remoteSource = stream?.getAudioTracks().length ? context.createMediaStreamSource(stream) : null
       remoteSource?.connect(remoteInput)
       if (stream) {
-        steadyPlayback(getPeerConnection())
+        steadyPlayback(getPeerConnection(), run !== null && !run.ended)
         announce(true)
       }
     },
@@ -703,7 +719,7 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
         })),
         replaysPlayed: [...(run?.replayed ?? [])].map((i) => {
           const { from } = plan!.replays[i]
-          return song!.sections.find((s) => s.startMs === from * 1000)?.id ?? String(i)
+          return song!.sections.findLast((s) => s.startMs / 1000 <= from + 1)?.id ?? String(i)
         }),
       }
     },
@@ -720,5 +736,9 @@ export const createDuetEngine: CreateDuetEngine = ({ context, me, channel, getPe
     },
   }
   announce(true)
+  void canUseOpus().then((yes) => {
+    opus = yes
+    announce(false)
+  })
   return engine
 }

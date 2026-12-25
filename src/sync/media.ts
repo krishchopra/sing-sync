@@ -29,10 +29,11 @@ export function tuneOpusSdp(sdp: string): string {
 
 /**
  * The listener never notices how late the mix is, only whether it is steady. A deeper buffer stops the
- * browser from speeding up and slowing down the music to chase the network.
+ * browser from speeding up and slowing down the music to chase the network. While talking, the
+ * browser's own choice keeps the conversation quick.
  */
-export function steadyPlayback(pc: RTCPeerConnection | null): void {
+export function steadyPlayback(pc: RTCPeerConnection | null, steady: boolean): void {
   for (const r of pc?.getReceivers() ?? []) {
-    if (r.track.kind === 'audio' && 'jitterBufferTarget' in r) r.jitterBufferTarget = 150
+    if (r.track.kind === 'audio' && 'jitterBufferTarget' in r) r.jitterBufferTarget = steady ? 240 : null
   }
 }
