@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CONFIDENT, decimate, decimation, findSound, slice } from '../../../src/sync/align.ts'
 import { mixDuet } from '../../../src/sync/duet.ts'
 import { PeerClock } from '../../../src/sync/peerClock.ts'
-import { cutTake, TAKE_RATE, type Recording } from '../../../src/sync/recording.ts'
+import { cutTake, TAKE_PAD, TAKE_RATE, type Recording } from '../../../src/sync/recording.ts'
 import { HeardSegment, Segment, SongClock } from '../../../src/sync/songClock.ts'
 import { random, RATE, record, tune } from './helpers.ts'
 
@@ -78,8 +78,8 @@ describe('singing along from the other side of the world', () => {
       { singer: 'B' as const, sectionId: 'c', from: 5, to: 11 },
     ]
     const takes = new Map([
-      [0, cutTake(record(lead, 20, (t) => t - 1 - 0.04), RATE, leaderClock, 0.04, 5, 11) as Float32Array],
-      [1, cutTake(record(harmony, 20, (t) => t - 1.45 - 0.2), RATE, listenerClock, 0.2, 5, 11) as Float32Array],
+      [0, cutTake(record(lead, 20, (t) => t - 1 - 0.04), RATE, leaderClock, 0.04, 5 - TAKE_PAD, 11 + TAKE_PAD) as Float32Array],
+      [1, cutTake(record(harmony, 20, (t) => t - 1.45 - 0.2), RATE, listenerClock, 0.2, 5 - TAKE_PAD, 11 + TAKE_PAD) as Float32Array],
     ])
     const [mixed] = mixDuet([melody], RATE, specs, takes)
     const heard = decimate(mixed.slice(5.5 * RATE, 10.5 * RATE), factor)
