@@ -18,7 +18,7 @@ export interface DuetEngine {
   load(song: Song, track: AudioBuffer): void
   /** Either side may call it. The engine starts the partner too, over `channel`. */
   start(): Promise<void>
-  /** Stops both sides and returns to talking. */
+  /** Stops both sides and returns to talking. During the duet it only ends playback; the recordings stay. */
   stop(): void
   /** Position in the song as this person hears it right now. Cheap: called every frame. */
   positionMs(): number
@@ -52,7 +52,7 @@ export interface EngineDiagnostics {
   heardDelayMs: number | null
   /** Whether the partner's mix has been matched against the track, rather than guessed from the clock. */
   locked: boolean
-  /** Confidence of the latest match: about 5 is noise, above 8 is believed. */
+  /** Confidence of the latest match: under 10 is not believed. */
   confidence: number | null
   handovers: { index: number; role: 'outgoing' | 'incoming'; predictedLoopMs?: number; actualLoopMs?: number }[]
   takes: { index: number; singer: Singer; sectionId: string; fromMs: number; toMs: number; ready: boolean }[]
