@@ -34,6 +34,17 @@ The server checks `main` every 5 minutes and updates itself when nobody is in a 
 
 You can also use another host that runs Node and allows WebSockets. Run a single instance, because rooms are kept in memory and there is no database.
 
+### Use your own domain
+
+`deploy/aws-domain.yaml` adds a second address for the same server. It doesn't change the first stack, and the `AppAddress` link keeps working.
+
+1. Open your server in the EC2 console and copy its **Public DNS**.
+2. Switch the console to **US East (N. Virginia)**. In CloudFormation, create a stack from [`deploy/aws-domain.yaml`](https://raw.githubusercontent.com/krishchopra/sing-sync/main/deploy/aws-domain.yaml). Enter your domain, such as `sing.example.com`, and the server's Public DNS.
+3. The stack waits for you to prove that you own the domain. Open the certificate in AWS Certificate Manager and add its CNAME record to your DNS.
+4. When the stack finishes, add a CNAME record from your domain to the `CnameTarget` value in the **Outputs** tab.
+
+Keep the certificate's CNAME record, because AWS uses it to renew the certificate.
+
 ## Add a song
 
 In a room, choose **Change song** and add an audio file of up to 40 MB. A karaoke or instrumental version works best. The app searches [LRCLIB](https://lrclib.net) for timed lyrics. You can also paste the lyrics and tap along once to time them.
