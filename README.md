@@ -1,62 +1,75 @@
 # sing-sync
 
-Karaoke for two people in different places, with both voices in time.
+A karaoke web app for two people in different places.
 
-Nobody can beat the travel time between two continents, so sing-sync never asks you to. One person leads: their voice and the music arrive together, as one mix. The other sings along with what they hear, so for them it's perfectly in time. The lead passes back and forth with the song, harmonies from one chorus are replayed in later ones, and at the end you both hear the full duet with the voices lined up.
+On an ordinary call, each person hears the other late, so singing together falls apart. In sing-sync, one person leads at a time. Their voice and the music are sent as one mix, and the other person sings along to what they hear. The lead can change with each part of the song. Harmonies recorded over one chorus are played back in later ones, and at the end you both hear the full duet with the voices lined up.
 
-## Run it
+The leader can't hear the other person's harmony live; it comes back in a repeated chorus or in the final duet.
 
-Needs Node 22 or newer.
+## Run it locally
+
+You need Node 22 or newer.
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open the address it prints, start a room, and open the room's link in a second browser window. Wear headphones.
+Open the address it prints and start a room, then open the room's link in a second browser window. Wear headphones, because the microphone would otherwise pick up the music.
 
-To run the built version: `npm run build`, then `npm start` (port 3000, or set `PORT`).
+For the production build, run `npm run build` and then `npm start`. It uses port 3000 unless you set `PORT`.
 
-Browsers only allow the microphone on `localhost` or `https`, so singing with someone far away needs the app hosted somewhere with https. It is one Node process with no database.
+Browsers only allow the microphone on `localhost` or over https. To sing with someone in another place, you need to host the app with https.
 
-### Put it online
+## Host it on AWS
 
-One small server runs everything: the pages, the rooms and a relay for calls that can't connect directly. `deploy/aws.yaml` sets it all up on AWS, including an https address.
+`deploy/aws.yaml` is a CloudFormation file. It creates one small EC2 server for the app, the rooms, and the call relay, and puts CloudFront in front of it for https. AWS charges for these until you delete the stack.
 
 1. Download [`deploy/aws.yaml`](https://raw.githubusercontent.com/krishchopra/sing-sync/main/deploy/aws.yaml).
-2. In AWS, open **CloudFormation**, choose **Create stack**, and upload the file. Keep the default settings.
-3. After about 10 minutes the stack's **Outputs** tab shows the app's address.
+2. In AWS, open CloudFormation and choose **Create stack**.
+3. Upload the file and keep the default settings.
+4. Wait about 10 minutes, then open the stack's **Outputs** tab. The app's address is next to `AppAddress`.
 
-The server checks `main` every 5 minutes and updates itself when nobody is in a room. Delete the stack to remove everything and stop the charges.
+The server checks `main` every 5 minutes and updates itself when nobody is in a room.
 
-Anywhere else that runs Node and allows WebSockets works too. Use a single instance, since rooms live in memory.
+You can also use another host that runs Node and allows WebSockets. Run a single instance, because rooms are kept in memory and there is no database.
 
-## Your own songs
+## Add a song
 
-Choose **Change song** in the room and add any audio file, ideally a karaoke or instrumental version. The app looks up timed lyrics on [LRCLIB](https://lrclib.net), or you can paste lyrics and tap along once to time them. Then choose who sings each part, or tap a single line to change just that one.
+In a room, choose **Change song** and add an audio file of up to 40 MB. A karaoke or instrumental version works best. The app searches [LRCLIB](https://lrclib.net) for timed lyrics. You can also paste the lyrics and tap along once to time them.
 
-Your file goes to your partner through the room server, which holds it in memory and drops it an hour after you both leave. Songs, timing and part choices are remembered in your browser only.
+Then choose who sings each part. Tap a single line to change only that line.
+
+The server keeps your file in memory so that your partner can load it, and deletes it about an hour after you both leave. Your browser also saves the song, its timing, and your part choices for next time.
 
 ## Settings
 
+These are environment variables for the server.
+
 | Variable | What it does |
 | --- | --- |
-| `PORT` | Port for `npm start`. Default 3000. |
-| `TURN_HOST`, `TURN_SECRET` | Public IP and shared secret of your own coturn relay. `deploy/setup.sh` sets both. |
-| `ICE_SERVERS` | Or a list of STUN and TURN servers from another provider. Without either, calls use one public STUN server and no relay, and some mobile and office networks can't connect. |
+| `PORT` | Port for `npm start`. The default is 3000. |
+| `TURN_HOST`, `TURN_SECRET` | Public IP address and shared secret of your own coturn relay. `deploy/setup.sh` sets both. |
+| `ICE_SERVERS` | A list of STUN and TURN servers from another provider. It is ignored when the two settings above are set. |
 
-## Where things are
+Calls connect directly when they can and use the relay when they can't. With none of the relay settings, the app uses one public STUN server and no relay, so calls on some mobile and office networks won't connect.
 
-- `src/app` the screens, the call, and adding songs
-- `src/sync` the singing engine: timing, handovers, harmonies, the final duet
-- `src/shared` types used by both, and by the server
-- `server` rooms, call setup and song sharing
-- `deploy` the AWS setup
+## Code
+
+- `src/app`: the screens, the call, and adding songs
+- `src/sync`: the sync engine, which handles timing, lead changes, recorded harmonies, and the final duet
+- `src/shared`: types shared by the app, the engine, and the server
+- `server`: rooms, call setup, and song sharing
+- `deploy`: the AWS setup
 
 ## Tests
 
-- `npm test` unit tests
-- `npm run test:app` clicks through the app in two browsers
-- `npm run test:e2e` measures sync over a simulated long-distance connection
+- `npm test` runs the unit tests.
+- `npm run test:app` clicks through the app in two browsers.
+- `npm run test:e2e` measures timing with simulated singers on slow and unreliable connections. It takes about 6 minutes.
 
-The demo song, "My Bonnie Lies over the Ocean", is traditional and in the public domain. Its backing track is generated by `npm run make:demo`.
+The browser tests use Chromium only.
+
+## Demo song
+
+"My Bonnie Lies over the Ocean" is a traditional song in the public domain. `npm run make:demo` generates its backing track and needs ffmpeg.
