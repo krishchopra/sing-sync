@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Your own domain for a running sing-sync server. Create this stack in us-east-1 (N. Virginia).
+
+# This is a separate stack for two reasons. CloudFront only accepts certificates from us-east-1, and
+# updating the stack from aws.yaml could pick up a newer Ubuntu image and replace the server.
+
+Parameters:
+  DomainName:
+    Type: String
+    AllowedPattern: '[a-z0-9-]+(\.[a-z0-9-]+)+'
+    ConstraintDescription: Enter only the name, in lower case, without https://
+    Description: The address people will open, for example sing.example.com
+  ServerDns:
+    Type: String
+    AllowedPattern: 'ec2-[0-9-]+\.[a-z0-9.-]+\.amazonaws\.com'
+    ConstraintDescription: It starts with ec2- and ends with amazonaws.com
+    Description: The server's Public DNS, from its page in the EC2 console
+
+Rules:
+  RightRegion:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, us-east-1]
+        AssertDescription: Switch the console to US East (N. Virginia), us-east-1, and create this stack there.
+
+Resources:
+  # The stack waits here until the certificate's CNAME record is in your DNS. The Events tab shows the record.
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+
+  Website:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub sing-sync at ${DomainName}
+        HttpVersion: http2
+        Aliases: [!Ref DomainName]
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: server
+            DomainName: !Ref ServerDns
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+              HTTPPort: 80
+        DefaultCacheBehavior:
+          TargetOriginId: server
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # AWS managed: CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AWS managed: AllViewer, needed for WebSockets
+        CacheBehaviors:
+          - PathPattern: /assets/*
+            TargetOriginId: server
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # AWS managed: CachingOptimized
+
+Outputs:
+  CnameTarget:
+    Description: Point your domain here with a CNAME record
+    Value: !GetAtt Website.DomainName
+  AppAddress:
+    Description: Works once that record is in place
+    Value: !Sub https://${DomainName}
