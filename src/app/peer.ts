@@ -142,6 +142,16 @@ export class Peer {
     this.deliver(inc.kind === 'json' ? JSON.parse(new TextDecoder().decode(whole)) : whole.buffer)
   }
 
+  /** Whether the call goes straight to the partner or through the relay. null until known. */
+  async route(): Promise<'direct' | 'relay' | null> {
+    const stats = [...(await this.pc.getStats()).values()]
+    const transport = stats.find((s) => s.type === 'transport')
+    const pair = stats.find((s) => s.type === 'candidate-pair' && (transport?.selectedCandidatePairId ? s.id === transport.selectedCandidatePairId : s.nominated && s.state === 'succeeded'))
+    if (!pair) return null
+    const relayed = stats.some((s) => (s.id === pair.localCandidateId || s.id === pair.remoteCandidateId) && s.candidateType === 'relay')
+    return relayed ? 'relay' : 'direct'
+  }
+
   private deliver(data: unknown) {
     for (const listener of [...this.listeners]) listener(data)
   }

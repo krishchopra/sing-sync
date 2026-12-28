@@ -1,0 +1,14 @@
+# Render's free plan. Setup steps are in the README.
+services:
+  - type: web
+    name: sing-sync
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: ICE_SERVERS
+        sync: false

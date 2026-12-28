@@ -3,6 +3,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { MAX_AUDIO_BYTES, type ClientMessage, type RoomState, type ServerMessage } from '../src/shared/protocol.ts'
 import { other, type Singer, type Song } from '../src/shared/song.ts'
+import { iceServers } from './iceServers.ts'
 import { parseSong } from './validate.ts'
 
 interface Seat {
@@ -26,18 +27,6 @@ const EMPTY_ROOM_TTL_MS = 60 * 60 * 1000
 const MAX_ROOMS = 500
 const HEARTBEAT_MS = 20_000
 const ROOM_CODE = /^[a-z0-9]{4,32}$/
-
-function iceServers(): RoomState['iceServers'] {
-  const raw = process.env.ICE_SERVERS
-  if (raw) {
-    try {
-      return JSON.parse(raw)
-    } catch {
-      console.error('ICE_SERVERS is not valid JSON, using the default STUN server')
-    }
-  }
-  return [{ urls: 'stun:stun.l.google.com:19302' }]
-}
 
 /** Rooms live in memory: nothing sung or uploaded is written to disk. */
 export function createRooms() {

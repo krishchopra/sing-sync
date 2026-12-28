@@ -82,14 +82,15 @@ function isLit(state: SessionState, singer: Singer) {
 }
 
 function CallStatus({ state, partnerName }: { state: SessionState; partnerName?: string }) {
-  const { call, engine } = state
+  const { call, engine, route } = state
+  const how = route === 'relay' ? 'Connected through the relay' : route === 'direct' ? 'Connected directly' : 'Connected'
   const text = {
     waiting: partnerName ? `${partnerName} is offline` : 'Waiting for your partner',
     connecting: `Connecting to ${partnerName ?? 'your partner'}…`,
-    connected: engine.roundTripMs === null ? 'Connected' : `Connected, ${Math.round(engine.roundTripMs)} ms round trip`,
+    connected: engine.roundTripMs === null ? how : `${how}, ${Math.round(engine.roundTripMs)} ms round trip`,
     lost: 'Call dropped, reconnecting…',
   }[call]
-  return <p className="call-status" data-testid="partner-status" data-state={call}>{text}</p>
+  return <p className="call-status" data-testid="partner-status" data-state={call} data-route={route ?? ''}>{text}</p>
 }
 
 function Face(props: { singer: Singer; name: string; stream: MediaStream | null; mirrored?: boolean; lit: boolean; empty: string | null; children?: React.ReactNode }) {

@@ -16,6 +16,8 @@ export interface SessionState {
   /** Our own connection to the server. */
   online: boolean
   call: 'waiting' | 'connecting' | 'connected' | 'lost'
+  /** How the call reaches the partner. */
+  route: 'direct' | 'relay' | null
   localVideo: MediaStream | null
   remoteVideo: MediaStream | null
   micOn: boolean
@@ -43,7 +45,7 @@ function seatToken(): string {
 /** Everything about being in one room. React only reads its state and calls its methods. */
 export class Session {
   private state: SessionState = {
-    status: 'joining', refusal: null, me: 'A', room: null, online: false, call: 'waiting',
+    status: 'joining', refusal: null, me: 'A', room: null, online: false, call: 'waiting', route: null,
     localVideo: null, remoteVideo: null, micOn: true, cameraOn: true, hasCamera: false, headphones: true,
     track: 'none', engine: idle, check: 'idle', notice: null,
   }
@@ -260,7 +262,10 @@ export class Session {
           stream.onremovetrack = () => this.patch({ remoteVideo: stream })
         },
         onState: (state) => {
-          if (state === 'connected') this.patch({ call: 'connected' })
+          if (state === 'connected') {
+            this.patch({ call: 'connected' })
+            void this.checkRoute(peer)
+          }
           else if (state === 'connecting' && this.state.call !== 'connected') this.patch({ call: 'connecting' })
           else if (state === 'disconnected' || state === 'failed') this.patch({ call: this.partner?.online ? 'lost' : 'waiting' })
         },
@@ -275,6 +280,15 @@ export class Session {
     this.channel.setPeer(peer)
   }
 
+  /** Browsers can start on the relay and move to a direct path moments later, so keep looking. */
+  private async checkRoute(peer: Peer) {
+    while (this.peer === peer && peer.pc.connectionState === 'connected') {
+      const route = await peer.route().catch(() => null)
+      if (this.peer === peer && route !== this.state.route) this.patch({ route })
+      await new Promise((r) => setTimeout(r, 5000))
+    }
+  }
+
   private closeCall() {
     this.channel.setPeer(null)
     this.peer?.close()
@@ -282,7 +296,7 @@ export class Session {
     this.peerFor = null
     this.keepAlive.srcObject = null
     this.engine?.setRemote(null)
-    this.patch({ call: 'waiting', remoteVideo: null })
+    this.patch({ call: 'waiting', route: null, remoteVideo: null })
   }
 
   // ------------------------------------------------------------------ controls

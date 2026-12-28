@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
+import { hasRelay } from './iceServers.ts'
 import { createRooms } from './rooms.ts'
 
 const DIST = resolve(import.meta.dirname, '../dist')
@@ -13,6 +14,7 @@ const rooms = createRooms()
 
 const server = createServer((req, res) => {
   if (rooms.handleHttp(req, res)) return
+  if (req.url === '/health') return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ ok: true, relay: hasRelay() }))
   if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
   let path: string
   try {

@@ -19,6 +19,12 @@ To run the built version: `npm run build`, then `npm start` (port 3000, or set `
 
 Browsers only allow the microphone on `localhost` or `https`, so singing with someone far away needs the app hosted somewhere with https. It is one Node process with no database.
 
+### Put it online
+
+`render.yaml` sets the app up on [Render](https://render.com)'s free plan. Open [this link](https://render.com/deploy?repo=https://github.com/krishchopra/sing-sync) and paste your relay's server list into `ICE_SERVERS`. Afterwards, `/health` on your site says whether the relay settings were read.
+
+The relay is only a fallback. Calls connect directly whenever the two networks allow it.
+
 ## Your own songs
 
 Choose **Change song** in the room and add any audio file, ideally a karaoke or instrumental version. The app looks up timed lyrics on [LRCLIB](https://lrclib.net), or you can paste lyrics and tap along once to time them. Then choose who sings each part, or tap a single line to change just that one.
@@ -30,7 +36,7 @@ Your file goes to your partner through the room server, which holds it in memory
 | Variable | What it does |
 | --- | --- |
 | `PORT` | Port for `npm start`. Default 3000. |
-| `ICE_SERVERS` | JSON list of STUN and TURN servers. Default is one public STUN server. Some mobile and office networks can't connect without a TURN server. |
+| `ICE_SERVERS` | List of STUN and TURN servers, as JSON or as copied from a relay's dashboard. Default is one public STUN server. Some mobile and office networks can't connect without a TURN server. |
 
 ## Where things are
 
