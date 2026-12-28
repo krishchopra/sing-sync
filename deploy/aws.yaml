@@ -1,0 +1,168 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: sing-sync. One small always-on server for the app and its call relay, with https from CloudFront.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t4g.small
+    AllowedValues: [t4g.micro, t4g.small, t4g.medium]
+    Description: The default is plenty for a few rooms at once.
+  UbuntuImage:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
+    Description: Leave as it is.
+
+Conditions:
+  IsVirginia: !Equals [!Ref AWS::Region, us-east-1]
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: sing-sync }]
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref Gateway
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.0.0/25
+      AvailabilityZone: !Select [0, !GetAZs '']
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  Route:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+  SubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Subnet
+      RouteTableId: !Ref RouteTable
+
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: sing-sync web and call relay
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: App for CloudFront }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: Relay on strict networks }
+        - { IpProtocol: tcp, FromPort: 3478, ToPort: 3478, CidrIp: 0.0.0.0/0, Description: Relay }
+        - { IpProtocol: udp, FromPort: 3478, ToPort: 3478, CidrIp: 0.0.0.0/0, Description: Relay }
+        - { IpProtocol: udp, FromPort: 49152, ToPort: 65535, CidrIp: 0.0.0.0/0, Description: Relayed calls }
+
+  # The address is attached before the server starts, so it never changes under the first-boot setup.
+  Address:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties:
+      Domain: vpc
+  NetworkCard:
+    Type: AWS::EC2::NetworkInterface
+    Properties:
+      SubnetId: !Ref Subnet
+      GroupSet: [!Ref Firewall]
+  AddressAttachment:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt Address.AllocationId
+      NetworkInterfaceId: !Ref NetworkCard
+
+  Server:
+    Type: AWS::EC2::Instance
+    DependsOn: [AddressAttachment, Route, SubnetRoutes]
+    Properties:
+      ImageId: !Ref UbuntuImage
+      InstanceType: !Ref InstanceType
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          NetworkInterfaceId: !Ref NetworkCard
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      CreditSpecification:
+        CPUCredits: standard
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: { VolumeType: gp3, VolumeSize: 12, Encrypted: true, DeleteOnTermination: true }
+      Tags: [{ Key: Name, Value: sing-sync }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # The log is readable under Actions > Monitor and troubleshoot > Get system log.
+          exec > >(tee /var/log/sing-sync-setup.log /dev/console) 2>&1
+          report() {
+            curl -fsS --retry 5 -X PUT -H 'Content-Type:' \
+              --data-binary "{\"Status\":\"$1\",\"Reason\":\"$2\",\"UniqueId\":\"setup\",\"Data\":\"done\"}" '${Ready}'
+          }
+          (
+            set -e
+            export PUBLIC_IP='${Address}' PRIVATE_IP='${NetworkCard.PrimaryPrivateIpAddress}'
+            apt-get update -q && apt-get install -yq git curl
+            rm -rf /opt/sing-sync-setup
+            git clone -q --depth 1 https://github.com/krishchopra/sing-sync.git /opt/sing-sync-setup
+            /opt/sing-sync-setup/deploy/setup.sh
+          )
+          if [ $? -eq 0 ]; then report SUCCESS 'The app is running'; else report FAILURE 'First-boot setup failed, see the system log'; fi
+
+  Ready:
+    Type: AWS::CloudFormation::WaitConditionHandle
+  AppIsRunning:
+    Type: AWS::CloudFormation::WaitCondition
+    DependsOn: Server
+    Properties:
+      Handle: !Ref Ready
+      Timeout: '1200'
+
+  Website:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: sing-sync
+        HttpVersion: http2
+        Origins:
+          - Id: server
+            DomainName: !Join
+              - ''
+              - - ec2-
+                - !Join ['-', !Split ['.', !Ref Address]]
+                - !If [IsVirginia, .compute-1.amazonaws.com, !Sub '.${AWS::Region}.compute.amazonaws.com']
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+              HTTPPort: 80
+        DefaultCacheBehavior:
+          TargetOriginId: server
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # AWS managed: CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AWS managed: AllViewer, needed for WebSockets
+        CacheBehaviors:
+          - PathPattern: /assets/*
+            TargetOriginId: server
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # AWS managed: CachingOptimized
+
+Outputs:
+  AppAddress:
+    Description: Open this to sing
+    Value: !Sub https://${Website.DomainName}
+  HealthCheck:
+    Description: Should show "relay":true
+    Value: !Sub https://${Website.DomainName}/health
