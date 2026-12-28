@@ -14,7 +14,7 @@ const rooms = createRooms()
 
 const server = createServer((req, res) => {
   if (rooms.handleHttp(req, res)) return
-  if (req.url === '/health') return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ ok: true, relay: hasRelay() }))
+  if (req.url === '/health') return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ ok: true, relay: hasRelay(), people: rooms.peopleOnline() }))
   if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
   let path: string
   try {

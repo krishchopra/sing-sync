@@ -208,5 +208,7 @@ export function createRooms() {
     })
   }
 
-  return { attach, handleHttp }
+  const peopleOnline = () => [...rooms.values()].reduce((n, r) => n + (r.seats.A?.socket ? 1 : 0) + (r.seats.B?.socket ? 1 : 0), 0)
+
+  return { attach, handleHttp, peopleOnline }
 }

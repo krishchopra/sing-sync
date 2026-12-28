@@ -21,9 +21,15 @@ Browsers only allow the microphone on `localhost` or `https`, so singing with so
 
 ### Put it online
 
-`render.yaml` sets the app up on [Render](https://render.com)'s free plan. Open [this link](https://render.com/deploy?repo=https://github.com/krishchopra/sing-sync) and paste your relay's server list into `ICE_SERVERS`. Afterwards, `/health` on your site says whether the relay settings were read.
+One small server runs everything: the pages, the rooms and a relay for calls that can't connect directly. `deploy/aws.yaml` sets it all up on AWS, including an https address.
 
-The relay is only a fallback. Calls connect directly whenever the two networks allow it.
+1. Download [`deploy/aws.yaml`](https://raw.githubusercontent.com/krishchopra/sing-sync/main/deploy/aws.yaml).
+2. In AWS, open **CloudFormation**, choose **Create stack**, and upload the file. Keep the default settings.
+3. After about 10 minutes the stack's **Outputs** tab shows the app's address.
+
+The server checks `main` every 5 minutes and updates itself when nobody is in a room. Delete the stack to remove everything and stop the charges.
+
+Anywhere else that runs Node and allows WebSockets works too. Use a single instance, since rooms live in memory.
 
 ## Your own songs
 
@@ -36,7 +42,8 @@ Your file goes to your partner through the room server, which holds it in memory
 | Variable | What it does |
 | --- | --- |
 | `PORT` | Port for `npm start`. Default 3000. |
-| `ICE_SERVERS` | List of STUN and TURN servers, as JSON or as copied from a relay's dashboard. Default is one public STUN server. Some mobile and office networks can't connect without a TURN server. |
+| `TURN_HOST`, `TURN_SECRET` | Public IP and shared secret of your own coturn relay. `deploy/setup.sh` sets both. |
+| `ICE_SERVERS` | Or a list of STUN and TURN servers from another provider. Without either, calls use one public STUN server and no relay, and some mobile and office networks can't connect. |
 
 ## Where things are
 
@@ -44,6 +51,7 @@ Your file goes to your partner through the room server, which holds it in memory
 - `src/sync` the singing engine: timing, handovers, harmonies, the final duet
 - `src/shared` types used by both, and by the server
 - `server` rooms, call setup and song sharing
+- `deploy` the AWS setup
 
 ## Tests
 
